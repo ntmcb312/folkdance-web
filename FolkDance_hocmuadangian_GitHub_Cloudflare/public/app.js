@@ -10,6 +10,7 @@ const CONNECTIONS=[[11,12],[11,13],[13,15],[15,17],[15,19],[15,21],[12,14],[14,1
 const memoryBlobs=new Map();
 const frameCache=new Map();
 let library=readJSON(META_KEY,[]);
+let cloudLibrary=[];
 if(!Array.isArray(library))library=[];
 let selectedUrl=null,stream=null,poseTask=null,poseReady=null,detectClock=0,lastCameraTick=0;
 let practice=null,latestReport=readJSON(REPORT_KEY,null),latestMotion=[],busyReference=false;
@@ -60,47 +61,73 @@ function youtubeEmbed(raw){
   }
   throw new Error("Liên kết không hợp lệ. Hãy dùng YouTube, Shorts hoặc Vimeo công khai.");
 }
+function allItems(){return [...cloudLibrary,...library];}
+function isVideoSample(item){return !!item && (item.kind==="file" || item.kind==="cloud");}
+function cloudVideoURL(item){return "/api/videos/"+encodeURIComponent(item.remoteId);}
+async function sampleBlob(item){
+  if(item.kind==="file")return getBlob(item.id);
+  if(item.kind!=="cloud")throw Error("Không phải video mẫu có thể chấm điểm.");
+  if(memoryBlobs.has(item.id))return memoryBlobs.get(item.id);
+  const resp=await fetch(cloudVideoURL(item));
+  if(!resp.ok)throw Error("Không tải được video mẫu từ R2: HTTP "+resp.status);
+  const blob=await resp.blob();
+  memoryBlobs.clear();memoryBlobs.set(item.id,blob);return blob;
+}
 function selectOptions(selectId,links){
   const select=$(selectId),old=select.value;select.replaceChildren();
   const placeholder=new Option("— Chọn bài múa —","");select.append(placeholder);
-  for(const item of library.filter(x=>links||x.kind==="file"))select.add(new Option(item.title+(item.kind==="link"?" · chỉ phát":""),item.id));
+  for(const item of allItems().filter(x=>links||isVideoSample(x)))select.add(new Option(item.title+(item.kind==="link"?" · chỉ phát":item.kind==="cloud"?" · ONLINE":""),item.id));
   if([...select.options].some(o=>o.value===old))select.value=old;
 }
 function refreshLibrary(){
   saveJSON(META_KEY,library);
   selectOptions("reference-select",true);selectOptions("group-reference",false);
-  $("library-count").textContent=library.length;
+  $("library-count").textContent=allItems().length;
   const list=$("library-list");list.replaceChildren();
-  if(!library.length){const empty=document.createElement("div");empty.className="card library-entry";
+  if(!allItems().length){const empty=document.createElement("div");empty.className="card library-entry";
     empty.textContent="Chưa có video. Hãy thêm video giáo viên để bắt đầu.";list.append(empty);return;}
-  for(const item of library){
+  for(const item of allItems()){
     const box=document.createElement("div");box.className="card library-entry";
-    const ico=document.createElement("div");ico.className="icon";ico.textContent=item.kind==="file"?"▣":"↗";
+    const ico=document.createElement("div");ico.className="icon";ico.textContent=item.kind==="cloud"?"☁":item.kind==="file"?"▣":"↗";
     const detail=document.createElement("div");detail.className="details";
     const title=document.createElement("strong");title.textContent=item.title;
-    const note=document.createElement("p");note.textContent=item.kind==="file"?"Video trong trình duyệt · AI có thể phân tích":"Liên kết Internet · chỉ phát";
+    const note=document.createElement("p");note.textContent=item.kind==="cloud"?"Kho R2 dùng chung · AI có thể phân tích":item.kind==="file"?"Video trong trình duyệt · AI có thể phân tích":"Liên kết Internet · chỉ phát";
     if(item.description)note.textContent+=" · "+item.description;
     detail.append(title,note);
     const controls=document.createElement("div");controls.className="entry-buttons";
     const open=document.createElement("button");open.className="mini";open.textContent="Xem";
     open.onclick=async()=>{$("reference-select").value=item.id;await setReference();showPage("practice");};
     const remove=document.createElement("button");remove.className="mini remove";remove.textContent="Xóa";
-    remove.onclick=async()=>{if(!confirm(`Xóa bài múa "${item.title}" trên thiết bị này?`))return;
+    remove.onclick=async()=>{
+      if(item.kind==="cloud"){
+        const password=$("cloud-admin-pass").value;
+        if(!password){message("Để xóa video online, nhập mật khẩu ở mục Tải video lên R2 phía trên.",true);return;}
+        if(!confirm(`Xóa vĩnh viễn video "${item.title}" khỏi thư viện chung?`))return;
+        try{const r=await fetch(cloudVideoURL(item),{method:"DELETE",headers:{"x-folkdance-admin-key":password}});
+          const out=await r.json();if(!r.ok)throw Error(out.error||"Lỗi xóa trên R2");
+          $("cloud-admin-pass").value="";memoryBlobs.delete(item.id);frameCache.clear();await reloadCloudLibrary();
+          message("Đã xóa video khỏi kho R2.");await setReference();}
+        catch(e){message(e.message,true);}return;
+      }
+      if(!confirm(`Xóa bài múa "${item.title}" trên thiết bị này?`))return;
       try{if(item.kind==="file")await eraseBlob(item.id);}catch(e){message("Không xóa được tệp: "+e.message,true);return;}
-      library=library.filter(x=>x.id!==item.id);frameCache.delete(item.id);refreshLibrary();await setReference();
+      library=library.filter(x=>x.id!==item.id);frameCache.clear();refreshLibrary();await setReference();
     };
     controls.append(open,remove);box.append(ico,detail,controls);list.append(box);
   }
 }
-function selected(){return library.find(x=>x.id===$("reference-select").value);}
-function updateButtons(){$("practice-start").disabled=!stream||!selected()||selected().kind!=="file"||!!practice||busyReference;}
+function selected(){return allItems().find(x=>x.id===$("reference-select").value);}
+function updateButtons(){$("practice-start").disabled=!stream||!selected()||!isVideoSample(selected())||!!practice||busyReference;}
 async function setReference(){
   if(practice)return;
   const vid=$("reference-video");vid.pause();vid.removeAttribute("src");vid.load();
   if(selectedUrl){URL.revokeObjectURL(selectedUrl);selectedUrl=null;}
   $("reference-embed").replaceChildren();$("reference-embed").hidden=true;vid.hidden=true;
   const item=selected();$("reference-empty").hidden=!!item;
-  if(item?.kind==="file"){
+  if(item?.kind==="cloud"){
+    vid.src=cloudVideoURL(item);vid.hidden=false;
+    $("reference-note").textContent="Video mẫu trong kho R2 · có thể dùng để so sánh tư thế.";
+  }else if(item?.kind==="file"){
     try{const blob=await getBlob(item.id);if(!blob)throw Error("Video đã bị xóa hoặc bộ nhớ trình duyệt bị dọn.");
       selectedUrl=URL.createObjectURL(blob);vid.src=selectedUrl;vid.hidden=false;
       $("reference-note").textContent="Video trên thiết bị · được dùng để so sánh tư thế.";}
@@ -127,6 +154,41 @@ $("link-form").addEventListener("submit",event=>{
     if(!item.title)throw Error("Nhập tên bài múa.");
     library.push(item);event.target.reset();refreshLibrary();message("Đã thêm liên kết để phát video.");
   }catch(e){message(e.message,true);}});
+
+async function reloadCloudLibrary(){
+  const state=$("cloud-state");state.textContent="Đang tải…";
+  try{
+    const response=await fetch("/api/videos",{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||"Không đọc được thư viện.");
+    cloudLibrary=(data.videos||[]).map(v=>({id:"cloud:"+v.id,remoteId:v.id,kind:"cloud",
+      title:v.title||"Video mẫu",description:v.description||"",size:v.size,createdAt:v.createdAt}));
+    state.textContent=`R2: ${cloudLibrary.length} video`;refreshLibrary();
+  }catch(e){state.textContent="R2 chưa kết nối";$("cloud-upload-status").textContent=e.message;
+    cloudLibrary=[];refreshLibrary();}
+}
+$("cloud-reload").onclick=reloadCloudLibrary;
+$("cloud-upload-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const file=$("cloud-file").files[0],password=$("cloud-admin-pass").value;
+  const title=$("cloud-title").value.trim(),desc=$("cloud-desc").value.trim();
+  if(!file||!password||!title)return;
+  if(file.size>50*1024*1024||file.size===0)return message("Video mẫu R2 phải từ 1 byte đến 50 MB.",true);
+  if(!["video/mp4","video/webm"].includes(file.type))return message("Chỉ hỗ trợ MP4 hoặc WebM.",true);
+  const button=$("cloud-upload-btn"),status=$("cloud-upload-status");button.disabled=true;
+  status.textContent="Đang tải video lên kho chung, không đóng tab trong lúc tải…";
+  try{
+    const response=await fetch("/api/videos",{method:"POST",headers:{
+      "Content-Type":file.type,"x-folkdance-admin-key":password,
+      "x-video-title":encodeURIComponent(title),"x-video-description":encodeURIComponent(desc)
+    },body:file});
+    const data=await response.json();if(!response.ok)throw Error(data.error||"Không thể tải video lên R2.");
+    event.target.reset();await reloadCloudLibrary();
+    status.textContent="Đã tải video vào thư viện online. Mở thiết bị khác để kiểm tra.";
+    message("Đã đăng video mẫu lên R2 thành công.");
+  }catch(e){status.textContent="Lỗi: "+e.message;message(e.message,true);}
+  finally{button.disabled=false;$("cloud-admin-pass").value="";}
+});
 
 async function ensurePose(){
   if(poseTask)return poseTask;
@@ -259,9 +321,9 @@ async function analyseFrames(video,maxSeconds,fps,onProgress){
 async function prepareReference(sampleId,maxSeconds,onProgress){
   const cacheKey=sampleId+":"+maxSeconds;
   if(frameCache.has(cacheKey))return frameCache.get(cacheKey);
-  const sample=library.find(x=>x.id===sampleId&&x.kind==="file");
+  const sample=allItems().find(x=>x.id===sampleId&&isVideoSample(x));
   if(!sample)throw Error("Cần chọn video mẫu tải trực tiếp, không phải link YouTube.");
-  const blob=await getBlob(sampleId);if(!blob)throw Error("Video mẫu không còn trên thiết bị.");
+  const blob=await sampleBlob(sample);if(!blob)throw Error("Không đọc được video mẫu từ thiết bị hoặc kho R2.");
   const video=document.createElement("video");video.muted=true;video.playsInline=true;video.preload="auto";
   const url=URL.createObjectURL(blob);video.src=url;
   busyReference=true;updateButtons();
@@ -308,7 +370,7 @@ function setPracticeButtons(running){
   if(!running)updateButtons();
 }
 $("practice-start").onclick=async()=>{
-  if(!stream||!selected()||selected().kind!=="file"||practice)return;
+  if(!stream||!selected()||!isVideoSample(selected())||practice)return;
   const sampleId=selected().id,limit=Number($("practice-duration").value);
   $("practice-start").disabled=true;
   try{
@@ -392,7 +454,7 @@ $("group-form").addEventListener("submit",async event=>{
     }
     if(!Object.keys(records).length)throw Error("Không tìm thấy tư thế đủ rõ để so sánh trong video nhóm.");
     const summary=summarize(records,threshold);
-    storeReport({title:"Video nhóm · "+(library.find(x=>x.id===sampleId)?.title||"Video mẫu"),
+    storeReport({title:"Video nhóm · "+(allItems().find(x=>x.id===sampleId)?.title||"Video mẫu"),
       kind:"Nhóm (mã vị trí không định danh)",date:new Date().toISOString(),...summary});
     progress.textContent="Đã phân tích xong. Chuyển đến Báo cáo kết quả.";showPage("report");
     message("Báo cáo nhóm thử nghiệm đã sẵn sàng.");
@@ -438,4 +500,4 @@ $("export-csv").onclick=()=>{
   downloadBlob(new Blob([csv],{type:"text/csv;charset=utf-8"}),"folkdance-report.csv");
 };
 $("print-report").onclick=()=>window.print();
-refreshLibrary();setReference();renderReport();
+refreshLibrary();setReference();renderReport();reloadCloudLibrary();
