@@ -26,7 +26,7 @@
     <header class="heading"><h1>GIÁO DỤC - VĂN HOÁ - CÔNG NGHỆ</h1><p>Chọn bài múa mẫu từ thư viện chung và luyện tập theo từng động tác.</p></header>
     <div class="card toolbar"><div class="field grow"><label for="reference-select">Bài múa mẫu</label><select id="reference-select"></select></div><div class="field short"><label for="practice-duration">Thời lượng</label><select id="practice-duration"><option value="30">30 giây</option><option value="45" selected>45 giây</option><option value="60">60 giây</option><option value="90">90 giây</option><option value="180">3 phút</option></select></div><button class="btn secondary" id="go-library">Mở thư viện</button></div>
     <div class="video-grid">
-      <div class="card video-card"><div class="section-heading"><h2>01 · Video múa mẫu</h2><span class="tag">THƯ VIỆN ONLINE</span></div><div class="video-box"><video id="reference-video" playsinline controls preload="metadata"></video><div class="empty-video" id="reference-empty">Chưa chọn bài múa mẫu</div></div><p class="hint" id="reference-note">Video mẫu sẽ được tải từ thư viện R2.</p></div>
+      <div class="card video-card"><div class="section-heading"><h2>01 · Video múa mẫu</h2><span class="tag">THƯ VIỆN ONLINE</span></div><div class="video-box"><video id="reference-video" playsinline controls preload="metadata"></video><div class="reference-embed" id="reference-embed" hidden></div><div class="empty-video" id="reference-empty">Chưa chọn bài múa mẫu</div></div><p class="hint" id="reference-note">Video mẫu sẽ được tải từ thư viện R2.</p></div>
       <div class="card video-card"><div class="section-heading"><h2>02 · Camera luyện tập</h2><span id="camera-status" class="tag">CHƯA BẬT</span></div><div class="video-box mirror"><video id="camera-video" autoplay muted playsinline></video><canvas id="skeleton" aria-label="Bộ xương AI trực tiếp"></canvas><div class="empty-video" id="camera-empty">Bật camera và đứng sao cho thấy toàn thân</div><span class="live-score" id="live-score" hidden>—</span></div><p class="hint">Khung xương đổi màu theo mức sai lệch so với video mẫu khi dữ liệu đủ rõ.</p></div>
     </div>
     <div class="card actions"><div class="grow"><strong id="practice-state">Sẵn sàng luyện tập</strong><p id="practice-message">Chọn video mẫu và bật camera.</p><div class="progress"><span id="practice-progress"></span></div></div><div class="button-row"><button id="camera-toggle" class="btn secondary">Bật camera</button><button id="practice-stop" class="btn danger" hidden>Kết thúc</button><button id="practice-start" class="btn primary" disabled>Bắt đầu luyện tập</button></div></div>
@@ -46,10 +46,26 @@
     <header class="heading"><h1>Thư viện bài múa</h1><p>Kho video mẫu chung dùng để học, luyện tập và so sánh tư thế.</p></header>
     <div class="section-heading library-head"><h2>Danh sách bài múa <span class="count" id="library-count">0</span></h2><button id="cloud-reload" class="btn secondary">Làm mới thư viện</button></div>
     <div id="library-list" class="library-list" aria-live="polite"></div>
-    <div class="card form"><div class="section-heading"><h2>Đăng video múa mẫu</h2><span class="tag">GIÁO VIÊN</span></div>
-      <form id="cloud-upload-form"><div class="form-grid"><div class="field"><label for="cloud-title">Tên bài múa</label><input id="cloud-title" required maxlength="100" placeholder="Ví dụ: Múa xòe · Cơ bản"></div><div class="field"><label for="cloud-file">Video MP4 / WebM (tối đa 50 MB)</label><input id="cloud-file" type="file" accept="video/mp4,video/webm" required></div></div>
-      <div class="field"><label for="cloud-desc">Mô tả</label><textarea id="cloud-desc" rows="2" maxlength="300" placeholder="Nguồn học liệu, nội dung, nhịp điệu..."></textarea></div><label class="check"><input type="checkbox" id="cloud-rights" required> Tôi có quyền đưa video mẫu này lên thư viện dùng chung.</label>
-      <div class="button-row"><button type="submit" class="btn primary" id="cloud-upload-btn">Tải video lên R2</button><span id="cloud-state" class="tag">Đang kết nối…</span></div><p id="cloud-upload-status" class="hint" role="status"></p></form>
+    <div class="library-inputs">
+      <div class="card form"><div class="section-heading"><h2>Tải video lên thư viện</h2><span class="tag">GIÁO VIÊN</span></div>
+        <p class="hint library-form-intro">Đăng tệp MP4/WebM từ máy lên kho R2. Video có thể được chọn làm mẫu để AI phân tích.</p>
+        <form id="cloud-upload-form"><div class="field"><label for="cloud-title">Tên bài múa</label><input id="cloud-title" required maxlength="100" placeholder="Ví dụ: Múa xòe · Cơ bản"></div>
+          <div class="field"><label for="cloud-file">Tệp video MP4 / WebM (tối đa 50 MB)</label><input id="cloud-file" type="file" accept="video/mp4,video/webm" required></div>
+          <div class="field"><label for="cloud-desc">Mô tả</label><textarea id="cloud-desc" rows="2" maxlength="300" placeholder="Nguồn học liệu, nội dung, nhịp điệu..."></textarea></div>
+          <label class="check"><input type="checkbox" id="cloud-rights" required> Tôi có quyền đưa video mẫu này lên thư viện dùng chung.</label>
+          <div class="button-row"><button type="submit" class="btn primary" id="cloud-upload-btn">Tải video lên thư viện</button><span id="cloud-state" class="tag">Đang kết nối…</span></div><p id="cloud-upload-status" class="hint" role="status"></p>
+        </form>
+      </div>
+      <div class="card form"><div class="section-heading"><h2>Video từ Internet</h2><span class="tag">YOUTUBE / VIMEO</span></div>
+        <p class="hint library-form-intro">Thêm đường dẫn YouTube hoặc Vimeo vào thư viện chung. Liên kết chỉ để xem, không thể dùng trực tiếp để AI chấm điểm.</p>
+        <form id="internet-link-form"><div class="field"><label for="internet-title">Tên bài múa</label><input id="internet-title" required maxlength="100" placeholder="Ví dụ: Múa sạp · Tham khảo"></div>
+          <div class="field"><label for="internet-url">Link video HTTPS</label><input id="internet-url" required type="url" maxlength="1000" inputmode="url" placeholder="https://www.youtube.com/watch?v=..."></div>
+          <div class="field"><label for="internet-desc">Mô tả</label><textarea id="internet-desc" rows="2" maxlength="250" placeholder="Nguồn video, nhóm biểu diễn..."></textarea></div>
+          <label class="check"><input type="checkbox" id="internet-rights" required> Tôi xác nhận có quyền chia sẻ liên kết cho mục đích giảng dạy.</label>
+          <div class="button-row"><button type="submit" class="btn secondary" id="internet-add-btn">Thêm liên kết vào thư viện</button></div>
+          <p id="internet-status" class="hint" role="status"></p>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -79,13 +95,13 @@
 
   <section id="page-guide" class="page"><header class="heading"><h1>Hướng dẫn sử dụng</h1><p>Quy trình giảng dạy, phân tích và lưu trữ trên FolkDance.</p></header>
   <div class="guide-grid">
-    <div class="card guide-item"><div class="guide-n">01</div><h2>Đưa bài múa mẫu lên hệ thống</h2><p>Giáo viên mở Quyền giáo viên, xác minh mật khẩu, vào Thư viện bài múa và tải video MP4/WebM lên R2. Bài múa sẽ có trong danh sách dùng chung.</p></div>
+    <div class="card guide-item"><div class="guide-n">01</div><h2>Đưa bài múa mẫu lên hệ thống</h2><p>Giáo viên mở Quyền giáo viên và xác minh mật khẩu. Trong Thư viện bài múa, có thể tải tệp MP4/WebM lên R2 để AI dùng làm mẫu, hoặc thêm liên kết YouTube/Vimeo để cả lớp xem tham khảo. Liên kết Internet không dùng trực tiếp để chấm điểm AI.</p></div>
     <div class="card guide-item"><div class="guide-n">02</div><h2>Luyện tập cùng AI</h2><p>Chọn video mẫu, cấp quyền camera, đứng đủ xa để thấy toàn thân rồi bắt đầu. Các đường khung xương chỉ thể hiện sai lệch ước lượng so với mẫu.</p></div>
     <div class="card guide-item"><div class="guide-n">03</div><h2>Phân tích nhóm</h2><p>Chọn bài mẫu và tải video đã quay cả nhóm. Nên giữ góc máy cố định, đủ sáng, hạn chế các thành viên che nhau. Chọn đúng số người (tối đa 4) để cải thiện kiểm tra dữ liệu.</p></div>
     <div class="card guide-item"><div class="guide-n">04</div><h2>Xem lại khung xương xanh–đỏ</h2><p>Vào Báo cáo kết quả, phát video đã phân tích và bấm vào các mốc cảnh báo. Xanh là tương đồng cao, đỏ là sai lệch lớn, xám là khung không đủ tin cậy.</p></div>
     <div class="card guide-item"><div class="guide-n">05</div><h2>Lưu lịch sử online</h2><p>Chỉ giáo viên có quyền mới lưu video và báo cáo vào R2. Tích xác nhận quyền sử dụng trước khi lưu. Mở tab Lịch sử phân tích online để xem lại trên thiết bị khác.</p></div>
     <div class="card guide-item"><div class="guide-n">06</div><h2>Đọc lời khuyên AI</h2><p>Hệ thống gợi ý điểm cần tập thêm dựa trên góc khớp và độ bao phủ tracking. Giáo viên cần đối chiếu hình ảnh thực tế trước khi kết luận.</p></div>
-  </div><div class="card guide-item privacy"><h2>Quyền riêng tư &amp; giới hạn</h2><p>Video buổi tập chỉ gửi lên R2 khi được giáo viên chủ động lưu. Kho kết quả yêu cầu mật khẩu quản trị và không có liên kết công khai. Video mẫu công bố cho mọi người xem. Không lưu mã định danh học sinh hoặc khẳng định theo dõi chính xác từng người.</p><p>Các điểm AI chưa phải thước đo chuyên môn đã được kiểm chứng; video bị che khuất, xoay góc hoặc lệch nhịp có thể ảnh hưởng kết quả.</p></div>
+  </div><div class="card guide-item privacy"><h2>Quyền riêng tư &amp; giới hạn</h2><p>Video buổi tập chỉ gửi lên R2 khi được giáo viên chủ động lưu. Kho kết quả yêu cầu mật khẩu quản trị và không có liên kết công khai. Video mẫu và liên kết Internet trong thư viện chung có thể được mọi người xem. Không lưu mã định danh học sinh hoặc khẳng định theo dõi chính xác từng người.</p><p>Các điểm AI chưa phải thước đo chuyên môn đã được kiểm chứng; video bị che khuất, xoay góc hoặc lệch nhịp có thể ảnh hưởng kết quả.</p></div>
   </section>
   <footer>FolkDance · Học múa dân gian Việt Nam · Tôn trọng quyền riêng tư người học</footer>
 </main></div><div id="toast" class="toast" role="status" aria-live="polite"></div></body></html>

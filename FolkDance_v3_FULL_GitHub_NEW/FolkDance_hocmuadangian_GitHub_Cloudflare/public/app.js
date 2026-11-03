@@ -8,7 +8,7 @@ const WASM_URL='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/was
 const REVIEW_THRESHOLD=70,VIDEO_LIMIT=50*1024*1024;
 const BONES=[[11,12],[11,13],[13,15],[15,17],[15,19],[15,21],[12,14],[14,16],[16,18],[16,20],[16,22],
   [11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[24,26],[26,28],[28,30],[30,32]];
-let library=[],adminKey='',currentReferenceId='',poseTask=null,poseLoading=null,clock=0,stream=null,cameraTick=0;
+let library=[],internetLinks=[],adminKey='',currentReferenceId='',poseTask=null,poseLoading=null,clock=0,stream=null,cameraTick=0;
 let busy=false,practice=null,recorder=null,recorded=[],captureCanvas=document.createElement('canvas');
 let captureCtx=captureCanvas.getContext('2d'),latestReport=null,pendingVideo=null,reviewUrl=null,recordFinalizing=false;
 let history=[],showSkeleton=true,lastFrameIndex=-1,lastToast=null;
@@ -50,7 +50,8 @@ function options(){
  for(const id of ['reference-select','group-reference']){
   const el=$(id),old=el.value;el.replaceChildren(new Option('— Chọn bài múa —',''));
   for(const item of library)el.add(new Option(item.title,item.id));
-  if(library.some(x=>x.id===old))el.value=old;
+  if(id==='reference-select')for(const item of internetLinks)el.add(new Option(item.title+' · chỉ xem',item.id));
+  if([...library,...(id==='reference-select'?internetLinks:[])].some(x=>x.id===old))el.value=old;
  }
 }
 function updatePracticeButton(){$('practice-start').disabled=!!practice||busy||!stream||!library.some(x=>x.id===$('reference-select').value);}
@@ -58,22 +59,26 @@ async function loadLibrary(){
  $('cloud-state').textContent='Đang tải…';
  try{
   const data=await api('/api/videos');library=(data.videos||[]).map(x=>({id:x.id,title:x.title||'Video mẫu',description:x.description||'',createdAt:x.createdAt,size:x.size}));
+  // Keep file-video analysis available even if the separate Internet-link endpoint has a problem.
+  try{const links=await api('/api/links');internetLinks=(links.links||[]).map(x=>({id:x.id,title:x.title,description:x.description||'',url:x.url,createdAt:x.createdAt,embed:x.embed}));}
+  catch(e){internetLinks=[];$('internet-status').textContent='Không tải được liên kết Internet: '+e.message;}
   $('cloud-state').textContent=`R2 · ${library.length} video`;
   options();renderLibrary();await setReference();
  }catch(e){$('cloud-state').textContent='R2 chưa sẵn sàng';$('cloud-upload-status').textContent='Không tải được thư viện: '+e.message;
   toast('Lỗi thư viện R2: '+e.message,true);}
 }
-function renderLibrary(){const root=$('library-list');root.replaceChildren();$('library-count').textContent=library.length;
- if(!library.length){const empty=document.createElement('div');empty.className='card library-entry';empty.textContent='Thư viện hiện chưa có video mẫu. Giáo viên hãy tải video lên hệ thống.';root.append(empty);return;}
+function renderLibrary(){
+ const root=$('library-list');root.replaceChildren();$('library-count').textContent=library.length+internetLinks.length;
+ if(!library.length&&!internetLinks.length){const empty=document.createElement('div');empty.className='card library-entry';empty.textContent='Thư viện chưa có bài múa. Giáo viên có thể tải video lên R2 hoặc thêm liên kết từ Internet.';root.append(empty);return;}
  for(const item of library){
   const box=document.createElement('div');box.className='card library-entry';
   const icon=document.createElement('span');icon.className='icon';icon.textContent='▣';
   const detail=document.createElement('div');detail.className='details';
   const name=document.createElement('strong');name.textContent=item.title;
-  const note=document.createElement('p');note.textContent=(item.description||'Video múa mẫu online')+' · '+(item.size?Math.round(item.size/1024/1024*10)/10+' MB':'');
+  const note=document.createElement('p');note.textContent='Video R2 · '+(item.description||'Video mẫu dùng chung')+(item.size?' · '+(Math.round(item.size/1024/1024*10)/10)+' MB':'');
   detail.append(name,note);
   const btns=document.createElement('div');btns.className='entry-buttons';
-  const choose=document.createElement('button');choose.className='mini';choose.textContent='Chọn';
+  const choose=document.createElement('button');choose.className='mini';choose.textContent='Chọn để phân tích';
   choose.onclick=async()=>{$('reference-select').value=item.id;await setReference();showPage('practice');};
   const remove=document.createElement('button');remove.className='mini remove';remove.textContent='Xóa';
   remove.onclick=async()=>{
@@ -82,6 +87,25 @@ function renderLibrary(){const root=$('library-list');root.replaceChildren();$('
    try{await api(videoURL(item),{method:'DELETE',headers:authHeaders()});sampleCache.delete(item.id);referenceFrameCache.clear();await loadLibrary();toast('Đã xóa video mẫu.');}
    catch(e){toast(e.message,true);}
   };btns.append(choose,remove);box.append(icon,detail,btns);root.append(box);
+ }
+ for(const item of internetLinks){
+  const box=document.createElement('div');box.className='card library-entry';
+  const icon=document.createElement('span');icon.className='icon';icon.textContent='↗';
+  const detail=document.createElement('div');detail.className='details';
+  const name=document.createElement('strong');name.textContent=item.title;
+  const note=document.createElement('p');note.textContent='Liên kết Internet · '+(item.description||'YouTube / Vimeo')+' · Chỉ xem tham khảo';
+  detail.append(name,note);
+  const btns=document.createElement('div');btns.className='entry-buttons';
+  const watch=document.createElement('button');watch.className='mini';watch.textContent='Xem trong trang';
+  watch.onclick=async()=>{$('reference-select').value=item.id;await setReference();showPage('practice');};
+  const original=document.createElement('a');original.className='mini link-action';original.textContent='Mở nguồn';original.href=item.url;original.target='_blank';original.rel='noopener noreferrer';
+  const remove=document.createElement('button');remove.className='mini remove';remove.textContent='Xóa';
+  remove.onclick=async()=>{
+   if(!adminKey)return toast('Cần quyền giáo viên để xóa liên kết.',true);
+   if(!confirm(`Xóa liên kết “${item.title}” khỏi thư viện?`))return;
+   try{await api('/api/links/'+encodeURIComponent(item.id),{method:'DELETE',headers:authHeaders()});await loadLibrary();toast('Đã xóa liên kết Internet.');}
+   catch(e){toast(e.message,true);}
+  };btns.append(watch,original,remove);box.append(icon,detail,btns);root.append(box);
  }
 }
 $('cloud-reload').onclick=loadLibrary;
@@ -98,11 +122,32 @@ $('cloud-upload-form').addEventListener('submit',async event=>{
  }catch(e){$('cloud-upload-status').textContent='Lỗi: '+e.message;toast(e.message,true);}finally{btn.disabled=false;}
 });
 
+
+$('internet-link-form').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const title=$('internet-title').value.trim(),url=$('internet-url').value.trim(),description=$('internet-desc').value.trim();
+ if(!title||!url)return;
+ const btn=$('internet-add-btn');btn.disabled=true;$('internet-status').textContent='Đang thêm liên kết lên thư viện…';
+ try{
+  await api('/api/links',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({title,url,description})});
+  event.target.reset();await loadLibrary();$('internet-status').textContent='Đã thêm liên kết vào thư viện chung.';
+  toast('Đã lưu liên kết video từ Internet.');
+ }catch(e){$('internet-status').textContent='Lỗi: '+e.message;toast(e.message,true);}
+ finally{btn.disabled=false;}
+});
+
 function currentSample(){return library.find(x=>x.id===$('reference-select').value)||null;}
 async function setReference(){
- const v=$('reference-video'),sample=currentSample();v.pause();v.removeAttribute('src');v.load();
- if(sample){currentReferenceId=sample.id;v.src=videoURL(sample);$('reference-empty').hidden=true;
+ const v=$('reference-video'),sample=currentSample(),link=internetLinks.find(x=>x.id===$('reference-select').value);
+ v.pause();v.removeAttribute('src');v.load();v.hidden=true;
+ const embed=$('reference-embed');embed.replaceChildren();embed.hidden=true;
+ if(sample){currentReferenceId=sample.id;v.src=videoURL(sample);v.hidden=false;$('reference-empty').hidden=true;
   $('reference-note').textContent=sample.title+' · Video mẫu dùng chung từ R2.';
+ }else if(link&&link.embed){currentReferenceId='';const frame=document.createElement('iframe');
+  frame.src=link.embed;frame.title=link.title;frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';
+  frame.referrerPolicy='strict-origin-when-cross-origin';frame.allowFullscreen=true;
+  embed.append(frame);embed.hidden=false;$('reference-empty').hidden=true;
+  $('reference-note').textContent=link.title+' · Video Internet chỉ để xem. Để chấm điểm AI, hãy chọn video mẫu đã tải lên thư viện R2.';
  }else{currentReferenceId='';$('reference-empty').hidden=false;$('reference-note').textContent='Chọn một video mẫu để bắt đầu.';}
  updatePracticeButton();
 }
