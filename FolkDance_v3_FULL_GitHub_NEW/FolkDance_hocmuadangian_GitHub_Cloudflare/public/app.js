@@ -1,0 +1,518 @@
+import {scorePose,getFrame,summarize} from './scoring.mjs';
+import {analyseGroup,visibilityRatio} from './group-analysis.mjs';
+
+const $=id=>document.getElementById(id);
+const MODEL_URL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const TASKS_URL='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm';
+const WASM_URL='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm';
+const REVIEW_THRESHOLD=70,VIDEO_LIMIT=50*1024*1024;
+const BONES=[[11,12],[11,13],[13,15],[15,17],[15,19],[15,21],[12,14],[14,16],[16,18],[16,20],[16,22],
+  [11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[24,26],[26,28],[28,30],[30,32]];
+let library=[],adminKey='',currentReferenceId='',poseTask=null,poseLoading=null,clock=0,stream=null,cameraTick=0;
+let busy=false,practice=null,recorder=null,recorded=[],captureCanvas=document.createElement('canvas');
+let captureCtx=captureCanvas.getContext('2d'),latestReport=null,pendingVideo=null,reviewUrl=null,recordFinalizing=false;
+let history=[],showSkeleton=true,lastFrameIndex=-1,lastToast=null;
+const sampleCache=new Map(),referenceFrameCache=new Map();
+const uuid=()=>crypto.randomUUID();
+const freshTime=()=>new Date().toISOString();
+function toast(text,error=false){const e=$('toast');e.textContent=text;e.classList.toggle('error',error);e.classList.add('visible');
+  clearTimeout(lastToast);lastToast=setTimeout(()=>e.classList.remove('visible'),5000);}
+function showPage(page){for(const e of document.querySelectorAll('.page'))e.classList.toggle('active',e.id===`page-${page}`);
+  for(const e of document.querySelectorAll('.nav'))e.classList.toggle('active',e.dataset.page===page);window.scrollTo(0,0);}
+for(const nav of document.querySelectorAll('.nav'))nav.onclick=()=>showPage(nav.dataset.page);
+$('go-library').onclick=()=>showPage('library');$('report-go').onclick=()=>showPage('group');
+function showReportTab(name){
+ for(const tab of document.querySelectorAll('[data-report-tab]'))tab.classList.toggle('active',tab.dataset.reportTab===name);
+ $('report-current').hidden=name!=='current';$('report-history').hidden=name!=='history';
+ if(name==='history')loadHistory();
+}
+for(const tab of document.querySelectorAll('[data-report-tab]'))tab.onclick=()=>showReportTab(tab.dataset.reportTab);
+function authHeaders(extra={}){if(!adminKey)throw Error('Mở Quyền giáo viên và xác minh mật khẩu trước.');return {'x-folkdance-admin-key':adminKey,...extra};}
+async function api(path,opts={}){
+ const r=await fetch(path,{cache:'no-store',...opts});
+ let data=null;try{data=await r.json();}catch{data={error:`Máy chủ trả về HTTP ${r.status} không phải JSON.`};}
+ if(!r.ok)throw Error(data?.error||`HTTP ${r.status}`);return data;
+}
+$('admin-login').onclick=async()=>{
+ const pass=$('admin-key').value.trim();if(!pass)return toast('Nhập mật khẩu giáo viên.',true);
+ $('admin-status').textContent='Đang xác minh…';
+ try{
+  const r=await api('/api/sessions',{headers:{'x-folkdance-admin-key':pass}});
+  adminKey=pass;history=r.sessions||[];$('admin-key').value='';
+  $('admin-status').textContent='Đã mở quyền quản trị cho phiên truy cập này.';
+  $('admin-menu').open=false;renderHistory();toast('Đã xác minh quyền giáo viên.');
+ }catch(e){adminKey='';$('admin-status').textContent=e.message;toast('Không thể xác minh: '+e.message,true);}
+};
+$('admin-logout').onclick=()=>{adminKey='';history=[];$('admin-status').textContent='Đã khóa quyền quản trị.';renderHistory();toast('Đã khóa quyền giáo viên.');};
+
+function videoURL(item){return '/api/videos/'+encodeURIComponent(item.id);}
+function options(){
+ for(const id of ['reference-select','group-reference']){
+  const el=$(id),old=el.value;el.replaceChildren(new Option('— Chọn bài múa —',''));
+  for(const item of library)el.add(new Option(item.title,item.id));
+  if(library.some(x=>x.id===old))el.value=old;
+ }
+}
+function updatePracticeButton(){$('practice-start').disabled=!!practice||busy||!stream||!library.some(x=>x.id===$('reference-select').value);}
+async function loadLibrary(){
+ $('cloud-state').textContent='Đang tải…';
+ try{
+  const data=await api('/api/videos');library=(data.videos||[]).map(x=>({id:x.id,title:x.title||'Video mẫu',description:x.description||'',createdAt:x.createdAt,size:x.size}));
+  $('cloud-state').textContent=`R2 · ${library.length} video`;
+  options();renderLibrary();await setReference();
+ }catch(e){$('cloud-state').textContent='R2 chưa sẵn sàng';$('cloud-upload-status').textContent='Không tải được thư viện: '+e.message;
+  toast('Lỗi thư viện R2: '+e.message,true);}
+}
+function renderLibrary(){const root=$('library-list');root.replaceChildren();$('library-count').textContent=library.length;
+ if(!library.length){const empty=document.createElement('div');empty.className='card library-entry';empty.textContent='Thư viện hiện chưa có video mẫu. Giáo viên hãy tải video lên hệ thống.';root.append(empty);return;}
+ for(const item of library){
+  const box=document.createElement('div');box.className='card library-entry';
+  const icon=document.createElement('span');icon.className='icon';icon.textContent='▣';
+  const detail=document.createElement('div');detail.className='details';
+  const name=document.createElement('strong');name.textContent=item.title;
+  const note=document.createElement('p');note.textContent=(item.description||'Video múa mẫu online')+' · '+(item.size?Math.round(item.size/1024/1024*10)/10+' MB':'');
+  detail.append(name,note);
+  const btns=document.createElement('div');btns.className='entry-buttons';
+  const choose=document.createElement('button');choose.className='mini';choose.textContent='Chọn';
+  choose.onclick=async()=>{$('reference-select').value=item.id;await setReference();showPage('practice');};
+  const remove=document.createElement('button');remove.className='mini remove';remove.textContent='Xóa';
+  remove.onclick=async()=>{
+   if(!adminKey)return toast('Cần quyền giáo viên để xóa video.',true);
+   if(!confirm(`Xóa vĩnh viễn video mẫu “${item.title}” khỏi R2?`))return;
+   try{await api(videoURL(item),{method:'DELETE',headers:authHeaders()});sampleCache.delete(item.id);referenceFrameCache.clear();await loadLibrary();toast('Đã xóa video mẫu.');}
+   catch(e){toast(e.message,true);}
+  };btns.append(choose,remove);box.append(icon,detail,btns);root.append(box);
+ }
+}
+$('cloud-reload').onclick=loadLibrary;
+$('cloud-upload-form').addEventListener('submit',async event=>{
+ event.preventDefault();const file=$('cloud-file').files?.[0],title=$('cloud-title').value.trim(),desc=$('cloud-desc').value.trim();
+ if(!file||!title)return;
+ if(!['video/mp4','video/webm'].includes(file.type)||file.size>VIDEO_LIMIT||file.size<1)
+  return toast('Chỉ chấp nhận MP4 / WebM từ 1 byte đến 50 MB.',true);
+ const btn=$('cloud-upload-btn');btn.disabled=true;$('cloud-upload-status').textContent='Đang tải video lên R2…';
+ try{
+  await api('/api/videos',{method:'POST',headers:authHeaders({'Content-Type':file.type,'x-video-title':encodeURIComponent(title),
+   'x-video-description':encodeURIComponent(desc)}),body:file});
+  event.target.reset();await loadLibrary();$('cloud-upload-status').textContent='Đã lưu video vào thư viện chung.';toast('Đã tải video mẫu lên R2.');
+ }catch(e){$('cloud-upload-status').textContent='Lỗi: '+e.message;toast(e.message,true);}finally{btn.disabled=false;}
+});
+
+function currentSample(){return library.find(x=>x.id===$('reference-select').value)||null;}
+async function setReference(){
+ const v=$('reference-video'),sample=currentSample();v.pause();v.removeAttribute('src');v.load();
+ if(sample){currentReferenceId=sample.id;v.src=videoURL(sample);$('reference-empty').hidden=true;
+  $('reference-note').textContent=sample.title+' · Video mẫu dùng chung từ R2.';
+ }else{currentReferenceId='';$('reference-empty').hidden=false;$('reference-note').textContent='Chọn một video mẫu để bắt đầu.';}
+ updatePracticeButton();
+}
+$('reference-select').onchange=setReference;
+async function sampleBlob(id){
+ if(sampleCache.has(id))return sampleCache.get(id);
+ const r=await fetch('/api/videos/'+encodeURIComponent(id));if(!r.ok)throw Error('Không tải được video mẫu từ R2 (HTTP '+r.status+').');
+ const b=await r.blob();sampleCache.clear();sampleCache.set(id,b);return b;
+}
+async function ensurePose(){
+ if(poseTask)return poseTask;if(poseLoading)return poseLoading;
+ poseLoading=(async()=>{
+  const {FilesetResolver,PoseLandmarker}=await import(TASKS_URL);
+  const wasm=await FilesetResolver.forVisionTasks(WASM_URL);
+  poseTask=await PoseLandmarker.createFromOptions(wasm,{baseOptions:{modelAssetPath:MODEL_URL,delegate:'CPU'},
+   runningMode:'VIDEO',numPoses:4,minPoseDetectionConfidence:.52,minPosePresenceConfidence:.52,minTrackingConfidence:.5});
+  return poseTask;
+ })();
+ try{return await poseLoading;}catch(e){poseLoading=null;throw Error('Không tải được mô hình nhận diện AI: '+e.message);}
+}
+function detect(video){clock=Math.max(clock+34,Math.round(performance.now()));return poseTask.detectForVideo(video,clock);}
+function pauseForUI(){return new Promise(resolve=>setTimeout(resolve,0));}
+function waitMetadata(video){
+ if(video.readyState>=1&&Number.isFinite(video.duration))return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>end(false),12000);
+  function end(ok){clearTimeout(timer);video.removeEventListener('loadedmetadata',yes);video.removeEventListener('error',no);
+   ok?resolve():reject(Error('Không đọc được video; hãy sử dụng MP4/H.264 hoặc WebM.'));}
+  function yes(){end(true);}function no(){end(false);}
+  video.addEventListener('loadedmetadata',yes);video.addEventListener('error',no);video.load();
+ });
+}
+function seek(video,time){
+ if(Math.abs(video.currentTime-time)<.04&&video.readyState>=2)return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>done(false),8000);
+  function done(ok){clearTimeout(timer);video.removeEventListener('seeked',yes);video.removeEventListener('error',no);
+   ok?resolve():reject(Error('Không thể tua video tới mốc '+time.toFixed(1)+' giây.'));}
+  function yes(){done(true);}function no(){done(false);}
+  video.addEventListener('seeked',yes);video.addEventListener('error',no);
+  try{video.currentTime=time;}catch{done(false);}
+ });
+}
+async function readFrames(video,maxSeconds,fps,cb){
+ await waitMetadata(video);video.pause();const duration=Math.min(Math.max(0,video.duration-.06),maxSeconds);
+ if(duration<1)throw Error('Video cần dài tối thiểu 1 giây.');
+ const out=[],total=Math.floor(duration*fps)+1;
+ for(let i=0;i<total;i++){
+  const t=Math.min(duration,i/fps);await seek(video,t);
+  const result=detect(video);out.push({t,poses:result.landmarks||[]});
+  if(cb)cb((i+1)/total);
+  if(i%3===0)await pauseForUI();
+ }return out;
+}
+async function referenceFrames(id,maxSeconds,cb){
+ const cacheKey=id+':'+maxSeconds;if(referenceFrameCache.has(cacheKey))return referenceFrameCache.get(cacheKey);
+ const blob=await sampleBlob(id);const v=document.createElement('video'),url=URL.createObjectURL(blob);
+ v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;busy=true;updatePracticeButton();
+ try{await ensurePose();const frames=await readFrames(v,maxSeconds,2,cb);
+  const valid=frames.filter(x=>x.poses?.[0]).map(x=>({t:x.t,pts:x.poses[0]}));
+  if(valid.length<4)throw Error('Không nhận diện đủ tư thế người mẫu. Video mẫu cần rõ toàn thân.');
+  referenceFrameCache.set(cacheKey,valid);return valid;
+ }finally{busy=false;updatePracticeButton();v.removeAttribute('src');v.load();URL.revokeObjectURL(url);}
+}
+function fit(containerWidth,containerHeight,w,h){const scale=Math.min(containerWidth/w,containerHeight/h);
+ const width=w*scale,height=h*scale;return {x:(containerWidth-width)/2,y:(containerHeight-height)/2,w:width,h:height};}
+function colorForPenalty(p){if(p===null||p===undefined||!Number.isFinite(p))return '#a7aeb9';
+ if(p<15)return '#28bb75';if(p<30)return '#b7d948';if(p<45)return '#edbe44';if(p<65)return '#f47744';return '#e34155';}
+function bonePart(a,b){const key=[a,b].sort((x,y)=>x-y).join('-');
+ const map={
+  '11-13':'Vai trái','13-15':'Khuỷu tay trái','15-17':'Bàn tay trái','15-19':'Bàn tay trái','15-21':'Bàn tay trái',
+  '12-14':'Vai phải','14-16':'Khuỷu tay phải','16-18':'Bàn tay phải','16-20':'Bàn tay phải','16-22':'Bàn tay phải',
+  '23-25':'Hông trái','25-27':'Gối trái','27-29':'Bàn chân trái','29-31':'Bàn chân trái',
+  '24-26':'Hông phải','26-28':'Gối phải','28-30':'Bàn chân phải','30-32':'Bàn chân phải',
+  '11-23':'Hông trái','12-24':'Hông phải','11-12':'Vai trái','23-24':'Hông trái'
+ };return map[key]||null;}
+function drawPose(ctx,pose,rect,reference=null,eligible=false){
+ if(!Array.isArray(pose)||pose.length<33)return;
+ const comparison=eligible&&reference?scorePose(reference,pose):null;
+ const parts=comparison?.parts||{};
+ ctx.lineWidth=3;ctx.lineCap='round';
+ for(const [a,b] of BONES){const p=pose[a],q=pose[b];if(!p||!q||p.visibility<.45||q.visibility<.45)continue;
+  const part=bonePart(a,b);const penalty=part&&Object.hasOwn(parts,part)?parts[part]:null;
+  ctx.strokeStyle=colorForPenalty(penalty);
+  ctx.beginPath();ctx.moveTo(rect.x+p.x*rect.w,rect.y+p.y*rect.h);
+  ctx.lineTo(rect.x+q.x*rect.w,rect.y+q.y*rect.h);ctx.stroke();
+ }
+ for(const point of pose){if(!point||point.visibility<.45)continue;
+  ctx.fillStyle=eligible&&comparison?'#fef3bd':'#b1b3be';ctx.beginPath();ctx.arc(rect.x+point.x*rect.w,rect.y+point.y*rect.h,2.5,0,Math.PI*2);ctx.fill();
+ }
+}
+function prepCanvas(canvas){const bounds=canvas.getBoundingClientRect();if(!bounds.width||!bounds.height)return null;
+ const dpr=Math.min(window.devicePixelRatio||1,2),w=bounds.width,h=bounds.height;
+ if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+ const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);return {ctx,w,h};
+}
+function markStatus(text,progress=null){$('practice-state').textContent=text;if(progress!==null)$('practice-progress').style.width=Math.round(progress*100)+'%';}
+function renderCamera(poses){const v=$('camera-video'),ready=prepCanvas($('skeleton'));if(!ready||!v.videoWidth)return;
+ const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
+ const time=practice?.referenceVideoTime??0,ref=practice?getFrame(practice.referenceFrames,time):null;
+ const eligible=!!ref?.pts&&!!practice;
+ if(poses?.[0])drawPose(ready.ctx,poses[0],rect,ref?.pts,eligible);
+ if(recorder?.state==='recording'&&captureCtx){captureCtx.clearRect(0,0,captureCanvas.width,captureCanvas.height);
+  const dst=fit(captureCanvas.width,captureCanvas.height,v.videoWidth,v.videoHeight);captureCtx.drawImage(v,dst.x,dst.y,dst.w,dst.h);}
+}
+function cameraLoop(now){if(!stream)return;requestAnimationFrame(cameraLoop);
+ const v=$('camera-video');if(busy||!poseTask||v.readyState<2||now-cameraTick<170)return;
+ cameraTick=now;
+ try{
+  const poses=detect(v).landmarks||[];if(practice)practice.referenceVideoTime=$('reference-video').currentTime;
+  renderCamera(poses);
+  if(practice?.running){const t=practice.referenceVideoTime,ref=getFrame(practice.referenceFrames,t),pts=poses[0];
+   if(pts){practice.frames.push({t,poses:[pts]});
+    if(ref){const comparison=scorePose(ref.pts,pts);if(comparison){practice.records.push({...comparison,t});
+     $('live-score').textContent=comparison.score+'/100';$('live-score').hidden=false;}}
+   }else{practice.frames.push({t,poses:[]});}
+  }
+ }catch(e){console.warn('Camera inference:',e);}
+}
+$('camera-toggle').onclick=async()=>{
+ if(practice)return;
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;$('camera-video').srcObject=null;
+  $('camera-empty').hidden=false;$('camera-status').textContent='CHƯA BẬT';$('camera-toggle').textContent='Bật camera';
+  const cv=prepCanvas($('skeleton'));if(cv)cv.ctx.clearRect(0,0,cv.w,cv.h);updatePracticeButton();return;}
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera cần trình duyệt hỗ trợ HTTPS.');
+  stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false});
+  $('camera-video').srcObject=stream;await $('camera-video').play();
+  markStatus('Đang tải AI…');await ensurePose();$('camera-empty').hidden=true;$('camera-status').textContent='ĐANG BẬT';
+  $('camera-toggle').textContent='Tắt camera';markStatus('Camera đã sẵn sàng');$('practice-message').textContent='Đứng đủ xa để thấy toàn thân.';
+  updatePracticeButton();requestAnimationFrame(cameraLoop);
+ }catch(e){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}toast(e.message,true);updatePracticeButton();}
+};
+window.addEventListener('beforeunload',()=>stream?.getTracks().forEach(t=>t.stop()));
+function setPracticeState(running){$('practice-start').hidden=running;$('practice-stop').hidden=!running;
+ $('camera-toggle').disabled=running;$('reference-select').disabled=running;$('practice-duration').disabled=running;
+ if(!running)updatePracticeButton();}
+function startRecord(){recorded=[];recorder=null;recordFinalizing=false;if(!captureCtx||!captureCanvas.captureStream||!window.MediaRecorder)return;
+ const v=$('camera-video');captureCanvas.width=960;captureCanvas.height=Math.round(960*(v.videoHeight||720)/(v.videoWidth||1280));
+ try{const m=['video/webm;codecs=vp8','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));if(!m)return;
+  recorder=new MediaRecorder(captureCanvas.captureStream(12),{mimeType:m});
+  const mine=recorder;mine.ondataavailable=e=>{if(e.data.size)recorded.push(e.data);};
+  mine.onstop=()=>{mine.stream.getTracks().forEach(t=>t.stop());recordFinalizing=false;
+   if(recorded.length){pendingVideo=new Blob(recorded,{type:'video/webm'});$('save-session-status').textContent='Video camera đã sẵn sàng để lưu vào R2.';
+    if(latestReport?.kind==='Luyện tập camera')openReviewBlob(pendingVideo);}
+   else $('save-session-status').textContent='Máy không hỗ trợ ghi video camera; có thể lưu báo cáo không kèm video.';
+   $('save-session').disabled=!!latestReport?.saved;
+  };mine.start(1000);
+ }catch(e){recorder=null;console.warn('Không ghi video được:',e);}
+}
+$('practice-start').onclick=async()=>{
+ const sample=currentSample();if(!stream||!sample||practice)return;
+ $('practice-start').disabled=true;const duration=Number($('practice-duration').value);
+ try{
+  markStatus('Đang phân tích video mẫu…',0);
+  const refs=await referenceFrames(sample.id,duration,p=>{$('practice-message').textContent='Video mẫu '+Math.round(p*100)+'%';$('practice-progress').style.width=p*100+'%';});
+  if(!stream)throw Error('Camera đã tắt.');
+  const v=$('reference-video');await waitMetadata(v);v.currentTime=0;
+  pendingVideo=null;practice={running:true,frames:[],records:[],referenceFrames:refs,referenceVideoTime:0,
+   sampleTitle:sample.title,sampleId:sample.id,started:performance.now(),limit:duration,timer:null};
+  setPracticeState(true);startRecord();
+  try{await v.play();}catch(e){stopPractice();throw Error('Không phát được video mẫu: '+e.message);}
+  markStatus('Đang luyện tập…',0);$('camera-status').textContent='ĐANG LUYỆN TẬP';
+  practice.timer=setInterval(()=>{if(!practice)return;const elapsed=(performance.now()-practice.started)/1000;
+   $('practice-progress').style.width=Math.min(100,elapsed/practice.limit*100)+'%';
+   $('practice-message').textContent=Math.round(Math.min(elapsed,practice.limit))+' / '+practice.limit+' giây';
+   if(elapsed>=practice.limit)stopPractice();},300);
+ }catch(e){toast(e.message,true);markStatus('Không thể bắt đầu',0);$('practice-message').textContent=e.message;setPracticeState(false);}
+};
+function compressPose(pose){return pose.map(p=>({x:Number(p.x.toFixed(4)),y:Number(p.y.toFixed(4)),visibility:Number((p.visibility??1).toFixed(2))}));}
+function compactFrames(frames){return frames.map(f=>({t:Number(f.t.toFixed(2)),poses:(f.poses||[]).slice(0,4).map(compressPose)}));}
+function compactRefs(refs){return refs.map(f=>({t:Number(f.t.toFixed(2)),pts:compressPose(f.pts)}));}
+function stopPractice(){if(!practice)return;
+ const p=practice;practice=null;clearInterval(p.timer);$('reference-video').pause();
+ if(recorder?.state==='recording'){recordFinalizing=true;recorder.stop();}$('live-score').hidden=true;
+ setPracticeState(false);$('camera-status').textContent=stream?'ĐANG BẬT':'CHƯA BẬT';
+ const stats=summarize({'Cả nhóm':p.records},REVIEW_THRESHOLD);
+ const valid=stats.people[0]?.frames||0,score=stats.people[0]?.score??null;
+ const total=p.frames.length,coverage=total?Math.round(valid/total*100):0;
+ const group={score,accuracy:score,stability:null,synchrony:null,coverage,validFrames:valid,totalFrames:total,
+  expectedCount:1,countMismatchFrames:total-p.frames.filter(f=>f.poses.length).length,
+  unclearFrames:p.frames.filter(f=>f.poses.length&&visibilityRatio(f.poses[0])<2/3).length,
+  riskFrames:0,changedCountFrames:0,reliability:coverage<60?'Không đủ dữ liệu':'Cần giáo viên kiểm tra'};
+ const report={reportId:uuid(),title:'Luyện tập camera · '+p.sampleTitle,sampleTitle:p.sampleTitle,
+  sampleId:p.sampleId,kind:'Luyện tập camera',date:freshTime(),group,flags:stats.flags,
+  events:stats.flags.map(f=>({start:f.t,time:f.t.toFixed(1)+' giây',code:'pose',label:'Tư thế tương đồng dưới ngưỡng'})),
+  frames:compactFrames(p.frames),referenceFrames:compactRefs(p.referenceFrames),videoExt:null};
+ report.advice=makeAdvice(report);
+ setReport(report,null);markStatus(valid<4?'Chưa đủ dữ liệu':'Đã luyện tập xong',1);
+ $('practice-message').textContent=score===null?'Cần thấy toàn thân rõ hơn để chấm điểm.':`Điểm tham khảo: ${score}/100.`;
+ showPage('report');showReportTab('current');
+}
+$('practice-stop').onclick=stopPractice;
+$('reference-video').addEventListener('ended',stopPractice);
+
+function makeAdvice(report){
+ const g=report.group||{},frames=report.frames||[],refs=report.referenceFrames||[],areas=new Map();
+ let badTime=null;
+ for(const f of frames){
+  const ref=getFrame(refs,f.t);if(!ref?.pts||!f.poses?.length||g.expectedCount>0&&f.poses.length!==g.expectedCount)continue;
+  for(const pose of f.poses){if(visibilityRatio(pose)<2/3)continue;
+   const result=scorePose(ref.pts,pose);if(!result)continue;
+   if(result.score<REVIEW_THRESHOLD&&badTime===null)badTime=f.t;
+   const prior=areas.get(result.part)||{n:0,total:0};prior.n++;prior.total+=100-result.score;areas.set(result.part,prior);
+  }
+ }
+ const highest=[...areas.entries()].sort((a,b)=>(b[1].total/Math.max(1,b[1].n))-(a[1].total/Math.max(1,a[1].n)))[0];
+ const advice=[];
+ if(g.score===null){advice.push({title:'Chưa đủ dữ liệu để kết luận',text:'Hãy quay lại với toàn thân của mọi thành viên trong khung, đủ sáng và hạn chế che khuất. AI không tự chấm điểm 0 cho đoạn mất tracking.'});}
+ else{advice.push({title:'Nhận xét tổng quan',text:`Điểm tham khảo của nhóm là ${g.score}/100 với ${g.coverage}% khung được đánh giá. Hãy đối chiếu các cảnh báo trực tiếp trên video thay vì chỉ dựa vào điểm số.`});}
+ if(highest){
+  const suggestions={
+   'Khuỷu tay trái':'Luyện lại nhịp gập và duỗi tay trái, quan sát góc khuỷu tay so với mẫu.',
+   'Khuỷu tay phải':'Tập chậm chuyển động của tay phải, chú ý góc khuỷu tay.',
+   'Vai trái':'Chú ý hướng mở vai trái khi chuyển động và giữ thân người cân bằng.',
+   'Vai phải':'Chú ý độ nâng vai phải và vị trí cánh tay theo video mẫu.',
+   'Gối trái':'Tập lại nhịp bước của chân trái và độ gập đầu gối.',
+   'Gối phải':'Tập nhịp chuyển trọng tâm sang chân phải, quan sát độ gập đầu gối.',
+   'Hông trái':'Chú ý hướng hông trái và độ nghiêng thân người.',
+   'Hông phải':'Chú ý hướng hông phải và cách giữ thăng bằng.',
+   'Bàn tay trái':'So sánh độ cao và vị trí bàn tay trái so với vai và hông.',
+   'Bàn tay phải':'So sánh độ cao và vị trí bàn tay phải theo mẫu.',
+   'Bàn chân trái':'Chú ý vị trí đặt bàn chân trái khi kết thúc nhịp.',
+   'Bàn chân phải':'Chú ý vị trí đặt bàn chân phải và điểm chuyển hướng.'
+  };
+  advice.push({title:'Vùng tư thế cần tập thêm: '+highest[0],text:(suggestions[highest[0]]||'Quan sát lại bộ phận này.')+
+   (badTime!==null?' Bắt đầu xem lại từ khoảng '+badTime.toFixed(1)+' giây.':'')});
+ }
+ if(g.coverage<85||g.riskFrames>0||g.changedCountFrames>0){
+  advice.push({title:'Kiểm tra chất lượng tracking',text:'Khung xương có lúc chưa đầy đủ hoặc đứng gần nhau. Cần xem lại đoạn cảnh báo và tránh kết luận có đổi ID khi chưa có kiểm chứng thủ công.'});
+ }
+ advice.push({title:'Bài tập đề xuất',text:'Chia bài múa thành các đoạn ngắn, luyện động tác khó với tốc độ chậm, sau đó ghép cả nhóm theo nhịp. Quay lại cùng góc máy để so sánh giữa các buổi.'});
+ return advice;
+}
+$('group-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(practice||busy)return;
+ const sampleId=$('group-reference').value,file=$('group-file').files?.[0],groupName=$('group-name').value.trim();
+ if(!file||!sampleId||!groupName)return toast('Chọn video mẫu, tên nhóm và video luyện tập.',true);
+ if(!['video/mp4','video/webm'].includes(file.type))return toast('Chỉ hỗ trợ MP4 hoặc WebM.',true);
+ if(file.size>200*1024*1024)return toast('Video phân tích không được vượt 200 MB.',true);
+ const max=Number($('group-duration').value),progress=$('group-progress'),btn=$('group-submit');btn.disabled=true;
+ let video=null,url=null;
+ try{
+  progress.textContent='Đang tải mô hình và phân tích video mẫu…';
+  const refs=await referenceFrames(sampleId,max,p=>progress.textContent='Video mẫu '+Math.round(p*100)+'%');
+  await ensurePose();video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
+  url=URL.createObjectURL(file);video.src=url;busy=true;updatePracticeButton();
+  const frames=await readFrames(video,max,max<=60?2:1,p=>progress.textContent='Video nhóm '+Math.round(p*100)+'%');
+  const expectedCount=Number($('group-expected').value),summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount});
+  if(!summary.group.totalFrames||!summary.group.maxDetected)throw Error('AI chưa nhận diện được tư thế nào trong video.');
+  const sample=library.find(x=>x.id===sampleId);
+  const report={reportId:uuid(),title:groupName,sampleTitle:sample?.title||'',sampleId,kind:'Phân tích nhóm',date:freshTime(),
+   group:summary.group,flags:summary.flags,events:summary.events,frames:compactFrames(frames),referenceFrames:compactRefs(refs),videoExt:null};
+  report.advice=makeAdvice(report);pendingVideo=file;setReport(report,file);progress.textContent='Đã phân tích xong. Xem Báo cáo kết quả.';
+  showPage('report');showReportTab('current');toast('Đã có kết quả phân tích nhóm.');
+ }catch(e){progress.textContent='Lỗi: '+e.message;toast(e.message,true);}
+ finally{busy=false;btn.disabled=false;updatePracticeButton();if(video){video.removeAttribute('src');video.load();}if(url)URL.revokeObjectURL(url);}
+});
+
+function cellDisplay(v){return v===null||v===undefined?'—':String(v);}
+function addMetric(container,label,value){const box=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');
+ small.textContent=label;strong.textContent=cellDisplay(value);box.append(small,strong);container.append(box);}
+function setReport(report,file){latestReport=report;
+ if(file)pendingVideo=file;
+ $('report-empty').hidden=true;$('report-area').hidden=false;
+ $('report-title').textContent=report.title;$('report-time').textContent=new Date(report.date).toLocaleString('vi-VN');
+ $('metric-score').textContent=cellDisplay(report.group?.score===null?null:report.group?.score+'/100');
+ $('metric-coverage').textContent=cellDisplay(report.group?.coverage)+'%';
+ $('metric-flags').textContent=(report.events||[]).length;
+ $('metric-accuracy').textContent=cellDisplay(report.group?.accuracy);
+ $('metric-stability').textContent=cellDisplay(report.group?.stability);
+ $('metric-synchrony').textContent=cellDisplay(report.group?.synchrony);
+ $('metric-reliability').textContent=report.group?.reliability||'—';
+ const g=report.group||{},tracking=$('tracking-info');tracking.replaceChildren();
+ addMetric(tracking,'Khung đủ dữ liệu',`${g.validFrames??0}/${g.totalFrames??0}`);
+ addMetric(tracking,'Khung thiếu / dư người',g.countMismatchFrames??0);
+ addMetric(tracking,'Khung bị che khuất',g.unclearFrames??0);
+ addMetric(tracking,'Khung người gần nhau',g.riskFrames??0);
+ renderAdvice(report);renderEvents(report);setReviewReference(report.sampleId);
+ $('save-session-status').textContent=report.saved?'Buổi tập đã lưu trong R2.':recordFinalizing?'Đang hoàn tất ghi video camera…':'Chưa lưu buổi tập này vào R2.';
+ $('save-session').disabled=!!report.saved||recordFinalizing;$('session-rights').checked=false;
+ if(file){openReviewBlob(file);}else{closeReviewBlob();$('review-empty').hidden=false;$('review-status').textContent='CHƯA CÓ VIDEO';}
+}
+function renderAdvice(report){const root=$('advice-items');root.replaceChildren();
+ const list=Array.isArray(report.advice)?report.advice:makeAdvice(report);report.advice=list;
+ for(const item of list){const box=document.createElement('div');box.className='advice-item';
+  const emoji=document.createElement('span');emoji.className='emoji';emoji.textContent='✦';
+  const details=document.createElement('div'),title=document.createElement('strong'),p=document.createElement('p');
+  title.textContent=item.title;p.textContent=item.text;details.append(title,p);box.append(emoji,details);root.append(box);}
+}
+function renderEvents(report){const root=$('review-events');root.replaceChildren();
+ const events=(report.events||[]).slice(0,70);
+ if(!events.length){const p=document.createElement('p');p.className='hint';p.textContent='Không có mốc cảnh báo trong các khung đã lấy mẫu. Điều này không có nghĩa mọi động tác đều đúng.';root.append(p);return;}
+ for(const event of events){const btn=document.createElement('button');btn.className='event-item';
+  const text=document.createElement('span');text.textContent=event.label;
+  const time=document.createElement('small');time.textContent=event.time||Number(event.start||0).toFixed(1)+' giây';
+  btn.append(text,time);btn.onclick=()=>{const v=$('review-video');if(!v.src)return toast('Cần tải video buổi tập để tua tới thời điểm này.',true);
+   v.currentTime=Math.max(0,Number(event.start)||0);v.pause();$('review-reference').currentTime=Math.max(0,Number(event.start)||0);};root.append(btn);}
+}
+function closeReviewBlob(){if(reviewUrl){URL.revokeObjectURL(reviewUrl);reviewUrl=null;}
+ $('review-video').pause();$('review-video').removeAttribute('src');$('review-video').load();lastFrameIndex=-1;}
+function openReviewBlob(blob){closeReviewBlob();reviewUrl=URL.createObjectURL(blob);$('review-video').src=reviewUrl;
+ $('review-empty').hidden=true;$('review-status').textContent='SẴN SÀNG XEM LẠI';}
+function setReviewReference(sampleId){const v=$('review-reference');v.pause();v.removeAttribute('src');v.load();
+ const sample=library.find(x=>x.id===sampleId);if(sample){v.src=videoURL(sample);$('review-reference-empty').hidden=true;}
+ else $('review-reference-empty').hidden=false;}
+function nearestFrame(frames,t){if(!frames?.length)return null;
+ let lo=0,hi=frames.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(frames[mid].t<t)lo=mid+1;else hi=mid;}
+ const a=frames[lo],b=frames[Math.max(0,lo-1)];const out=Math.abs(a.t-t)<Math.abs(b.t-t)?a:b;
+ return Math.abs(out.t-t)>.65?null:out;}
+function reviewLoop(){requestAnimationFrame(reviewLoop);
+ const report=latestReport,v=$('review-video');if(!report||!showSkeleton||!v.videoWidth||!v.src)return;
+ const ready=prepCanvas($('review-canvas'));if(!ready)return;
+ const frame=nearestFrame(report.frames,v.currentTime);if(!frame)return;
+ const reference=getFrame(report.referenceFrames,v.currentTime);const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
+ const g=report.group||{},countOk=g.expectedCount&&frame.poses.length===g.expectedCount;
+ for(const pose of frame.poses){const eligible=!!reference?.pts&&!!countOk&&visibilityRatio(pose)>=2/3;
+  drawPose(ready.ctx,pose,rect,reference?.pts,eligible);}
+}
+requestAnimationFrame(reviewLoop);
+$('review-clear').onclick=()=>{showSkeleton=!showSkeleton;$('review-clear').textContent=showSkeleton?'Ẩn đường khung xương':'Hiện đường khung xương';
+ if(!showSkeleton){const view=prepCanvas($('review-canvas'));if(view)view.ctx.clearRect(0,0,view.w,view.h);}};
+$('review-sync').onclick=()=>{const v=$('review-video'),ref=$('review-reference');if(!v.src||!ref.src)return;
+ ref.currentTime=v.currentTime;toast('Đã tua video mẫu đến cùng mốc thời gian.');};
+
+function exportBlob(data,name,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
+ a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6000);}
+function csv(value){const txt=String(value??''),safe=/^[\s]*[=+@-]/.test(txt)?"'"+txt:txt;return '"'+safe.replaceAll('"','""')+'"';}
+$('export-json').onclick=()=>{if(latestReport)exportBlob(JSON.stringify(latestReport,null,2),'folkdance-bao-cao.json','application/json');};
+$('export-csv').onclick=()=>{
+ if(!latestReport)return;const g=latestReport.group||{},fields=[
+  ['Tên nhóm','Ngày','Bài mẫu','Điểm nhóm','Độ chính xác','Ổn định','Đồng đều','Bao phủ','Cảnh báo','Tin cậy'],
+  [latestReport.title,latestReport.date,latestReport.sampleTitle,g.score,g.accuracy,g.stability,g.synchrony,g.coverage,(latestReport.events||[]).length,g.reliability]];
+ exportBlob('\uFEFF'+fields.map(row=>row.map(csv).join(',')).join('\r\n'),'folkdance-bao-cao.csv','text/csv;charset=utf-8');
+};
+$('print-report').onclick=()=>window.print();
+
+$('save-session').onclick=async()=>{
+ if(!latestReport)return;
+ if(recordFinalizing)return toast('Đang hoàn tất ghi video camera, chưa thể lưu.',true);
+ if(!adminKey)return toast('Đăng nhập Quyền giáo viên trước khi lưu.',true);
+ if(!$('session-rights').checked)return toast('Bạn cần xác nhận quyền lưu video buổi tập.',true);
+ if(latestReport.saved)return toast('Báo cáo này đã lưu rồi.');
+ const button=$('save-session'),status=$('save-session-status');button.disabled=true;
+ let uploaded=false;
+ try{
+  if(pendingVideo){
+   if(pendingVideo.size>VIDEO_LIMIT)throw Error('Video quá 50 MB. Hãy nén/cắt video trước khi lưu online. Báo cáo chưa được tải lên.');
+   if(!['video/mp4','video/webm'].includes(pendingVideo.type))throw Error('Video cần là MP4 hoặc WebM.');
+   status.textContent='Đang tải video buổi tập lên R2…';
+   await api('/api/sessions/video/'+latestReport.reportId,{method:'PUT',headers:authHeaders({'Content-Type':pendingVideo.type}),body:pendingVideo});
+   uploaded=true;
+  }
+  status.textContent='Đang lưu dữ liệu khung xương và báo cáo…';
+  const stored={...latestReport,videoExt:pendingVideo?(pendingVideo.type==='video/mp4'?'mp4':'webm'):null};
+  await api('/api/sessions',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(stored)});
+  latestReport={...stored,saved:true};status.textContent=pendingVideo?'Đã lưu video và báo cáo online trong R2.':'Đã lưu báo cáo online vào R2 (không có video).';
+  toast('Đã lưu buổi tập vào lịch sử R2.');
+ }catch(e){status.textContent='Không lưu được: '+e.message;toast(e.message,true);
+  // Best-effort cleanup avoids orphaned recordings if report write failed.
+  if(uploaded)try{await api('/api/sessions/video/'+latestReport.reportId,{method:'DELETE',headers:authHeaders()});}catch{}
+ }finally{button.disabled=!!latestReport?.saved;}
+};
+
+function renderHistory(){const root=$('history-list');root.replaceChildren();
+ if(!adminKey){$('history-status').textContent='Mở Quyền giáo viên ở góc trên để xem video và lịch sử riêng tư.';return;}
+ $('history-status').textContent=`Đã tìm thấy ${history.length} báo cáo trên R2.`;
+ if(!history.length){const p=document.createElement('p');p.className='hint';p.textContent='Chưa có buổi tập nào được lưu vào R2.';root.append(p);return;}
+ for(const item of history){
+  const row=document.createElement('div');row.className='history-row';
+  const details=document.createElement('div');details.className='details';
+  const name=document.createElement('strong');name.textContent=item.title;
+  const note=document.createElement('p');note.textContent=[item.sampleTitle,new Date(item.date).toLocaleString('vi-VN'),item.hasVideo?'Có video':'Chỉ báo cáo'].filter(Boolean).join(' · ');
+  details.append(name,note);
+  const score=document.createElement('div');score.className='score';score.textContent=item.score===null?'—':item.score+'/100';
+  const open=document.createElement('button');open.className='mini';open.textContent='Xem lại';
+  open.onclick=()=>openHistory(item.reportId);
+  const del=document.createElement('button');del.className='mini remove';del.textContent='Xóa';
+  del.onclick=async()=>{
+   if(!confirm('Xóa vĩnh viễn video và báo cáo buổi tập này trên R2?'))return;
+   try{await api('/api/sessions/'+item.reportId,{method:'DELETE',headers:authHeaders()});await loadHistory();toast('Đã xóa buổi tập.');}
+   catch(e){toast(e.message,true);}
+  };
+  row.append(details,score,open,del);root.append(row);
+ }
+}
+async function loadHistory(){if(!adminKey){renderHistory();return;}
+ $('history-status').textContent='Đang đọc lịch sử từ R2…';
+ try{const out=await api('/api/sessions',{headers:authHeaders()});history=out.sessions||[];renderHistory();}
+ catch(e){$('history-status').textContent='Lỗi: '+e.message;toast(e.message,true);}
+}
+$('history-refresh').onclick=loadHistory;
+async function openHistory(id){
+ if(!adminKey)return toast('Cần quyền giáo viên để xem video này.',true);
+ toast('Đang tải báo cáo buổi tập…');
+ try{
+  const report=await api('/api/sessions/'+id,{headers:authHeaders()});
+  // A saved R2 report contains the exact sampled skeletons; no need to rerun a model on opening.
+  pendingVideo=null;report.saved=true;setReport(report,null);
+  if(report.videoExt){$('review-status').textContent='ĐANG TẢI VIDEO RIÊNG TƯ';
+   const r=await fetch('/api/sessions/video/'+id,{headers:authHeaders(),cache:'no-store'});
+   if(!r.ok){let reason='HTTP '+r.status;try{reason=(await r.json()).error||reason;}catch{}throw Error(reason);}
+   const blob=await r.blob();openReviewBlob(blob);}
+  showPage('report');showReportTab('current');toast('Đã mở báo cáo từ lịch sử online.');
+ }catch(e){toast('Không thể mở lịch sử: '+e.message,true);}
+}
+$('history-export').onclick=()=>{
+ if(!history.length)return toast('Chưa có danh sách lịch sử.',true);
+ const data=[['Ngày','Buổi tập','Bài múa mẫu','Điểm','Độ bao phủ','Có video'],
+  ...history.map(x=>[x.date,x.title,x.sampleTitle,x.score,x.coverage,x.hasVideo?'Có':'Không'])];
+ exportBlob('\uFEFF'+data.map(r=>r.map(csv).join(',')).join('\r\n'),'folkdance-lich-su.csv','text/csv;charset=utf-8');
+};
+loadLibrary();renderHistory();

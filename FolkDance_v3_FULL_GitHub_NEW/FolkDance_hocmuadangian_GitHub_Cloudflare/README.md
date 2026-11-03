@@ -1,0 +1,74 @@
+# FolkDance 3.0 — Bản hợp nhất
+
+FolkDance là ứng dụng web hỗ trợ học múa dân gian Việt Nam, so sánh tư thế AI trong trình duyệt và quản lý học liệu/buổi tập bằng Cloudflare R2.
+
+## Chức năng chính
+
+- Giao diện hồng với 5 trang: Luyện tập cùng AI, Phân tích nhóm, Thư viện bài múa, Báo cáo kết quả, Hướng dẫn sử dụng.
+- **Thư viện video mẫu trực tuyến** qua API `/api/videos` (công khai đọc; chỉ giáo viên có mật khẩu mới tải lên/xóa).
+- Camera luyện tập: đối chiếu video mẫu, nhận diện khung xương, ghi video camera (nếu trình duyệt hỗ trợ).
+- Phân tích video nhóm tối đa 4 người bằng MediaPipe Pose: báo cáo điểm chung, độ bao phủ, cảnh báo thiếu người, che khuất, người gần nhau.
+- Ngưỡng tự động đánh dấu cần xem lại = **70/100**, không có thanh trượt.
+- Xem lại video học sinh có **bộ xương 6 mức màu xanh → đỏ và xám** (xám = thiếu dữ liệu), tua đến mốc cảnh báo, xem song song video mẫu.
+- Chuyên gia AI tư vấn: nhận xét và lời khuyên **sinh theo quy tắc từ kết quả tư thế**, không sử dụng API mô hình ngôn ngữ trả phí; không giả danh chuyên gia người thật.
+- **Lịch sử buổi tập trực tuyến**: giáo viên chủ động lưu video + JSON khung xương/báo cáo vào R2; xem lại và xóa bằng mật khẩu.
+- CSV, JSON, in/lưu PDF bằng chức năng in của trình duyệt.
+
+## Cấu trúc
+
+```
+public/
+  index.html               Giao diện
+  styles.css               Chủ đề hồng
+  app.js                   Logic chạy trên trình duyệt
+  scoring.mjs              So sánh góc khớp
+  group-analysis.mjs       Phân tích nhóm không định danh
+  assets/folkdance-stage.webp
+functions/
+  api/videos/index.js      Danh sách, đăng video mẫu
+  api/videos/[id].js       Phát, xóa video mẫu
+  api/sessions/index.js    Danh sách, lưu báo cáo riêng tư
+  api/sessions/[id].js     Đọc/xóa báo cáo riêng tư
+  api/sessions/video/[id].js  Tải, đọc, xóa video luyện tập riêng tư
+src/video-api.mjs          Kiểm tra mật khẩu/quy tắc video mẫu
+src/session-api.mjs        Quy tắc bảo mật và dữ liệu lịch sử
+wrangler.toml              Cloudflare Pages + bucket R2
+package.json               npm test
+```
+
+## Cấu hình Cloudflare
+
+- GitHub repository: `ntmcb312/folkdance-web`; Production branch: `main`.
+- Pages root directory hiện tại: `FolkDance_hocmuadangian_GitHub_Cloudflare`.
+- Build command: `exit 0`; output directory: `public`.
+- Bucket R2 cần có sẵn: `folkdance-video-mau` và binding `VIDEO_BUCKET`.
+- Cloudflare Pages > Settings > Variables and Secrets: Secret tên **`FOLKDANCE_ADMIN_PASSWORD`**, tối thiểu 12 ký tự, không lưu trong GitHub.
+- `wrangler.toml` dùng lại tên Pages project `folkdance-web` và binding R2 hiện có. **Nếu tên Pages project thực tế đã đổi, phải chỉnh `name` cho khớp trước khi tải lên.**
+- Không cần D1 trong giai đoạn này. R2 giữ cả video lẫn JSON báo cáo của quy mô nhỏ.
+
+Chi tiết xem `HUONG_DAN_TRIEN_KHAI_MAIN.md`.
+
+## Cách tổ chức trong R2
+
+| Đường dẫn object | Quyền truy cập qua ứng dụng |
+|---|---|
+| `samples/<uuid>.mp4/.webm` | Danh sách và xem công khai; chỉ quản trị đăng/xóa |
+| `sessions/videos/<uuid>.mp4/.webm` | **Riêng tư**, chỉ giáo viên có mật khẩu có thể đọc |
+| `sessions/reports/<uuid>.json` | **Riêng tư**, chỉ giáo viên có mật khẩu có thể đọc |
+
+**Giữ bucket R2 ở trạng thái private.** Không bật Public Development URL hay public custom domain cho toàn bucket, vì bucket chung còn chứa video học sinh.
+
+## Kiểm tra
+
+Chạy `npm test` để chạy các bài kiểm thử tự động Node.js (không cần npm install, không cần gói bên ngoài). Kiểm thử API sử dụng bucket giả lập trong bộ nhớ. Trước khi dùng với học sinh thực, cần kiểm tra MediaPipe/camera trên trình duyệt, video mẫu R2 thực và quyền truy cập bản Production.
+
+## Giới hạn cần biết
+
+- **Không theo dõi danh tính học sinh và không xác định được chắc chắn lúc AI đổi ID.** Số người thay đổi/đứng gần chỉ là dấu hiệu rủi ro.
+- Độ chính xác (40%), độ ổn định (30%), đồng đều (30%) là công thức *tham khảo*; độ ổn định lấy từ sự biến thiên điểm và đồng đều đo độ phân tán điểm tư thế, **không phải phép đo trực tiếp độ khớp nhạc**. Chưa có bộ dữ liệu kiểm định chuyên môn.
+- Video mẫu một người được đối chiếu với nhóm giả định cùng làm **một động tác cùng nhịp**, không phù hợp vai múa khác nhau; video tham chiếu và học viên phải được đồng bộ thời gian gần đúng.
+- Ngưỡng 70 là giá trị quy ước ban đầu, không phải chuẩn khoa học.
+- MediaPipe tải mô hình/WASM qua Internet; không bảo đảm làm việc offline hoặc trên máy cấu hình yếu.
+- Phân tích nhận video tối đa 200 MB, nhưng **lưu video R2 tối đa 50 MB** mỗi tệp; báo cáo JSON tối đa 8 MB. Với video lớn cần nén trước khi lưu.
+- Cần quyền hình ảnh phù hợp, đặc biệt đối với trẻ em. Hiện dùng **một mật khẩu quản trị chung**, chưa có tài khoản giáo viên, phân quyền theo lớp, nhật ký truy cập hay tự động hết hạn lưu; chỉ thích hợp thí điểm nhỏ có kiểm soát.
+- Lịch sử IndexedDB/localStorage của các bản demo cũ **không tự được chuyển** vào kho online mới.

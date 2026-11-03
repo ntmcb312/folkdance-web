@@ -1,0 +1,131 @@
+/**
+ * FolkDance group session analysis: set-based observations, NO persistent identity tracking.
+ * This is a quality-gated exploratory pose similarity estimator, not a validated dance grade.
+ * It must NEVER assign a durable identity to a detected person.
+ */
+import {getFrame, scorePose} from './scoring.mjs';
+
+const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
+const isVisible = (point) => point && Number.isFinite(point.x) && Number.isFinite(point.y)
+  && (point.visibility === undefined || point.visibility >= 0.45);
+const clamp = (n,a,b)=>Math.max(a,Math.min(b,n));
+const round = n=>Math.round(n);
+
+export function visibilityRatio(pose) {
+  if (!Array.isArray(pose) || pose.length < 33) return 0;
+  return MAIN_JOINTS.reduce((n,i)=>n+(isVisible(pose[i])?1:0),0)/MAIN_JOINTS.length;
+}
+export function poseCenter(pose) {
+  if (!Array.isArray(pose)) return null;
+  const pts=[11,12,23,24].filter(i=>isVisible(pose[i])).map(i=>pose[i]);
+  if(pts.length<2) return null;
+  return {x:pts.reduce((n,p)=>n+p.x,0)/pts.length,y:pts.reduce((n,p)=>n+p.y,0)/pts.length};
+}
+function tooClose(poses,threshold=0.10) {
+  const centers=poses.map(poseCenter).filter(Boolean);
+  for(let i=0;i<centers.length;i++) for(let j=i+1;j<centers.length;j++){
+    if(Math.hypot(centers[i].x-centers[j].x,centers[i].y-centers[j].y)<threshold) return true;
+  }
+  return false;
+}
+export function inferCount(frames) {
+  // Upper-quartile of *detected*, not actual, headcounts. Ask for manual input where possible.
+  const counts=frames.map(f=>Array.isArray(f.poses)?f.poses.length:0).filter(n=>n>0).sort((a,b)=>a-b);
+  if(!counts.length) return 0;
+  return clamp(counts[Math.floor((counts.length-1)*.75)],1,4);
+}
+function timeString(value){return (Math.round(value*10)/10).toFixed(1);}
+function mergeEvents(frameEvents, step) {
+  const out=[];
+  const maxGap=Math.max(step*1.6,.7);
+  for(const entry of frameEvents){
+    const last=out.at(-1);
+    if(last && last.code===entry.code && entry.t-last.end<=maxGap){
+      last.end=entry.t;
+      last.frames++;
+      continue;
+    }
+    out.push({code:entry.code,label:entry.label,start:entry.t,end:entry.t,frames:1});
+  }
+  return out.map(e=>({...e,time:`${timeString(e.start)}${e.end>e.start?`–${timeString(e.end)}`:''} giây`}));
+}
+
+/** @returns Whole-group report, never member IDs */
+export function analyseGroup(frames,referenceFrames,options={}){
+  if(!Array.isArray(frames)||!Array.isArray(referenceFrames)) throw Error('Cần video nhóm và mẫu hợp lệ.');
+  const ordered=[...frames].filter(f=>Number.isFinite(f.t)).sort((a,b)=>a.t-b.t);
+  const threshold=clamp(Number(options.threshold)||70,55,95);
+  const requested=Number(options.expectedCount)||0;
+  const autoCount=inferCount(ordered);
+  const expectedCount=requested?clamp(Math.trunc(requested),1,4):autoCount;
+  const sampleStep=ordered.length>1?(ordered.at(-1).t-ordered[0].t)/(ordered.length-1):1;
+  const observations=[],eventFrames=[];
+  let missing=0,unclear=0,close=0,scoreCount=0,lowStreak=0,overLimit=0;
+  let maxDetected=0,previousDetected=null,changed=0,referenceMissed=0;
+  const scores=[],synchronyScores=[],stabilityDeltas=[];let previousValidScore=null;
+  for(const frame of ordered){
+    const t=frame.t, raw=Array.isArray(frame.poses)?frame.poses:[], poses=raw.slice(0,4);
+    const detected=raw.length;
+    if(detected>4)overLimit++;
+    maxDetected=Math.max(maxDetected,detected);
+    if(previousDetected!==null && detected!==previousDetected)changed++;
+    previousDetected=detected;
+    const ref=getFrame(referenceFrames,t);
+    const closeNow=tooClose(poses);
+    if(closeNow)close++;
+    const usable=ref?.pts?poses.filter(p=>visibilityRatio(p)>=2/3).map(p=>scorePose(ref.pts,p)) .filter(Boolean):[];
+    const countOk=expectedCount>0&&detected===expectedCount;
+    const frameGood=!!ref?.pts&&countOk&&usable.length===expectedCount;
+    let frameScore=null;
+    if(frameGood){
+      frameScore=round(usable.reduce((n,r)=>n+r.score,0)/usable.length);
+      scores.push(frameScore);scoreCount++;
+      const memberScores=usable.map(x=>x.score);
+      synchronyScores.push(clamp(100-(Math.max(...memberScores)-Math.min(...memberScores))*1.5,0,100));
+      if(previousValidScore!==null)stabilityDeltas.push(Math.abs(frameScore-previousValidScore));
+      previousValidScore=frameScore;
+    }
+    if(!ref?.pts){referenceMissed++;eventFrames.push({t,code:'reference',label:'Thiếu khung mẫu đối chiếu'});}
+    else if(!countOk){
+      missing++;
+      eventFrames.push({t,code:'count',label:detected<expectedCount?'Phát hiện ít người hơn dự kiến':'Phát hiện nhiều người hơn dự kiến'});
+    }else if(!frameGood){unclear++;eventFrames.push({t,code:'unclear',label:'Tư thế bị che hoặc thiếu điểm khớp'});}
+    if(closeNow)eventFrames.push({t,code:'proximity',label:'Các khung xương gần nhau: nguy cơ nhầm thứ tự'});
+    if(frameScore!==null&&frameScore<threshold){lowStreak++;
+      if(lowStreak>=2)eventFrames.push({t,code:'pose',label:'Tương đồng tư thế nhóm dưới ngưỡng'});
+    }else lowStreak=0;
+    observations.push({t,detected,usable:usable.length,frameScore,close:closeNow,used:frameGood});
+  }
+  // Events can overlap; group by event category then by time before display.
+  const events=[...new Set(eventFrames.map(e=>e.code))].flatMap(code=>mergeEvents(eventFrames.filter(e=>e.code===code),sampleStep))
+    .sort((a,b)=>a.start-b.start||a.code.localeCompare(b.code)).slice(0,60);
+  const coverage=ordered.length?round(scoreCount/ordered.length*100):0;
+  const accuracy=scoreCount>=4?round(scores.reduce((a,b)=>a+b,0)/scoreCount):null;
+  // Stability is a *proxy*: consistency of pose-similarity over adjacent sampled observations.
+  // Synchrony is a *proxy*: spread of similarity scores across visible members (not true musical timing).
+  const stability=accuracy===null?null:round(clamp(100-(stabilityDeltas.length?
+    stabilityDeltas.reduce((a,b)=>a+b,0)/stabilityDeltas.length*2:0),0,100));
+  const synchrony=accuracy===null?null:round(synchronyScores.reduce((a,b)=>a+b,0)/synchronyScores.length);
+  const score=scoreCount>=4&&coverage>=60?round(accuracy*.4+stability*.3+synchrony*.3):null;
+  const riskPct=ordered.length?round(close/ordered.length*100):0;
+  const reliability=coverage<60?'Không đủ dữ liệu':!requested?'Cần xác nhận số người':coverage<85||riskPct>12?'Cần giáo viên kiểm tra':'Quan sát tương đối ổn định';
+  const note=score===null?'Không công bố điểm vì dữ liệu chưa đủ. Không tự trừ điểm khi mất phát hiện.':
+    `Điểm tham khảo được tính trên ${scoreCount}/${ordered.length} khung đủ điều kiện; không chấm riêng từng người.`;
+  const flags=events.map(e=>({id:'Cả nhóm',t:e.start,part:e.label,score:e.code==='pose'?threshold-1:'—'}));
+  return {
+    version:2,kind:'Nhóm — không định danh cá nhân',source:'FolkDance browser pose33 · tối đa 4 người',
+    people:[{id:'Cả nhóm',score,frames:scoreCount,comment:note}],flags,
+    group:{expectedCount,inferred:!requested,maxDetected,totalFrames:ordered.length,validFrames:scoreCount,
+      coverage,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
+      refMissingFrames:referenceMissed,changedCountFrames:changed,reliability,
+      score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
+    events,notes:[
+      'AI so sánh tập hợp tư thế tại mỗi thời điểm; không gán mã hay theo dõi danh tính học sinh.',
+      'Khung xương gần nhau hoặc số người phát hiện biến động chỉ là dấu hiệu RỦI RO, không chứng minh đã đổi ID.',
+      'Không áp dụng điểm phạt cho khung thiếu người/khớp. Điểm số chỉ tính trên các khung đủ dữ liệu.',
+      'So sánh với một người mẫu giả định cả nhóm thực hiện cùng động tác và đúng nhịp. Các vai múa khác nhau cần mẫu riêng.',
+      'Độ bao phủ là tỷ lệ khung đủ điều kiện, KHÔNG phải xác suất AI nhận diện đúng hoặc độ chính xác tracking.',
+      'Độ ổn định và độ đồng đều chỉ là chỉ số ước lượng từ điểm tư thế, không trực tiếp đo nhịp âm nhạc.'
+    ]
+  };
+}

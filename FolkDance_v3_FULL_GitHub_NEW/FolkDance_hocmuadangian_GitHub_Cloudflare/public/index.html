@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#6f3053"><meta name="description" content="FolkDance — công cụ học múa dân gian và phân tích tư thế nhóm bằng AI.">
+<title>FolkDance | Giáo dục - Văn hoá - Công nghệ</title>
+<link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js"></script>
+</head><body>
+<div class="shell">
+<aside class="sidebar" aria-label="Điều hướng chính">
+  <div class="brand"><div class="brand-mark">✳</div><div><strong>FolkDance</strong><small>VĂN HOÁ · GIÁO DỤC · CÔNG NGHỆ</small></div></div>
+  <nav>
+    <button class="nav active" data-page="practice"><span>◉</span> Luyện tập cùng AI</button>
+    <button class="nav" data-page="group"><span>▦</span> Phân tích nhóm</button>
+    <button class="nav" data-page="library"><span>▤</span> Thư viện bài múa</button>
+    <button class="nav" data-page="report"><span>◫</span> Báo cáo kết quả</button>
+    <button class="nav" data-page="guide"><span>◎</span> Hướng dẫn sử dụng</button>
+  </nav>
+  <div class="sidebar-end"><span class="line"></span><p>Giữ gìn nét đẹp múa dân gian Việt Nam qua mỗi buổi tập.</p></div>
+</aside>
+<main>
+  <div class="topbar"><span>CÔNG CỤ HỖ TRỢ GIẢNG DẠY MÚA TRUYỀN THỐNG VIỆT NAM</span>
+    <details class="admin-box" id="admin-menu"><summary>⚿ Quyền giáo viên</summary><div class="admin-panel"><label for="admin-key">Mật khẩu quản trị</label><input type="password" id="admin-key" autocomplete="off" placeholder="Nhập mật khẩu Cloudflare"><button class="btn primary" id="admin-login" type="button">Xác minh quyền</button><p id="admin-status" class="small">Mật khẩu chỉ giữ trong phiên mở trang này.</p><button class="btn secondary" id="admin-logout" type="button">Khóa quyền</button></div></details>
+  </div>
+
+  <section id="page-practice" class="page active">
+    <header class="heading"><h1>GIÁO DỤC - VĂN HOÁ - CÔNG NGHỆ</h1><p>Chọn bài múa mẫu từ thư viện chung và luyện tập theo từng động tác.</p></header>
+    <div class="card toolbar"><div class="field grow"><label for="reference-select">Bài múa mẫu</label><select id="reference-select"></select></div><div class="field short"><label for="practice-duration">Thời lượng</label><select id="practice-duration"><option value="30">30 giây</option><option value="45" selected>45 giây</option><option value="60">60 giây</option><option value="90">90 giây</option><option value="180">3 phút</option></select></div><button class="btn secondary" id="go-library">Mở thư viện</button></div>
+    <div class="video-grid">
+      <div class="card video-card"><div class="section-heading"><h2>01 · Video múa mẫu</h2><span class="tag">THƯ VIỆN ONLINE</span></div><div class="video-box"><video id="reference-video" playsinline controls preload="metadata"></video><div class="empty-video" id="reference-empty">Chưa chọn bài múa mẫu</div></div><p class="hint" id="reference-note">Video mẫu sẽ được tải từ thư viện R2.</p></div>
+      <div class="card video-card"><div class="section-heading"><h2>02 · Camera luyện tập</h2><span id="camera-status" class="tag">CHƯA BẬT</span></div><div class="video-box mirror"><video id="camera-video" autoplay muted playsinline></video><canvas id="skeleton" aria-label="Bộ xương AI trực tiếp"></canvas><div class="empty-video" id="camera-empty">Bật camera và đứng sao cho thấy toàn thân</div><span class="live-score" id="live-score" hidden>—</span></div><p class="hint">Khung xương đổi màu theo mức sai lệch so với video mẫu khi dữ liệu đủ rõ.</p></div>
+    </div>
+    <div class="card actions"><div class="grow"><strong id="practice-state">Sẵn sàng luyện tập</strong><p id="practice-message">Chọn video mẫu và bật camera.</p><div class="progress"><span id="practice-progress"></span></div></div><div class="button-row"><button id="camera-toggle" class="btn secondary">Bật camera</button><button id="practice-stop" class="btn danger" hidden>Kết thúc</button><button id="practice-start" class="btn primary" disabled>Bắt đầu luyện tập</button></div></div>
+  </section>
+
+  <section id="page-group" class="page">
+    <header class="heading"><h1>Phân tích nhóm</h1><p>Đánh giá chung cả nhóm, nhận diện những đoạn mất tracking và đề xuất cách cải thiện.</p></header>
+    <div class="card form"><form id="group-form">
+      <div class="form-grid"><div class="field"><label for="group-reference">Bài múa mẫu từ thư viện online</label><select id="group-reference" required></select></div><div class="field"><label for="group-name">Tên nhóm / buổi tập</label><input id="group-name" maxlength="100" placeholder="Ví dụ: Lớp 7A · Buổi tập 3" required></div></div>
+      <div class="form-grid"><div class="field"><label for="group-file">Video nhóm học sinh</label><input type="file" id="group-file" accept="video/mp4,video/webm" required></div><div class="field"><label for="group-expected">Số người dự kiến trong video</label><select id="group-expected"><option value="0">Ước tính tự động</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div></div>
+      <div class="form-grid"><div class="field"><label for="group-duration">Độ dài tối đa để phân tích</label><select id="group-duration"><option value="20">20 giây</option><option value="30" selected>30 giây</option><option value="60">60 giây</option><option value="180">3 phút</option><option value="300">5 phút</option></select></div></div>
+      <button type="submit" class="btn primary wide" id="group-submit">Phân tích video nhóm bằng AI</button><p class="hint" id="group-progress" role="status">Video được phân tích trong trình duyệt. Chỉ được đưa lên R2 khi giáo viên chọn lưu.</p>
+    </form></div>
+  </section>
+
+  <section id="page-library" class="page">
+    <header class="heading"><h1>Thư viện bài múa</h1><p>Kho video mẫu chung dùng để học, luyện tập và so sánh tư thế.</p></header>
+    <div class="section-heading library-head"><h2>Danh sách bài múa <span class="count" id="library-count">0</span></h2><button id="cloud-reload" class="btn secondary">Làm mới thư viện</button></div>
+    <div id="library-list" class="library-list" aria-live="polite"></div>
+    <div class="card form"><div class="section-heading"><h2>Đăng video múa mẫu</h2><span class="tag">GIÁO VIÊN</span></div>
+      <form id="cloud-upload-form"><div class="form-grid"><div class="field"><label for="cloud-title">Tên bài múa</label><input id="cloud-title" required maxlength="100" placeholder="Ví dụ: Múa xòe · Cơ bản"></div><div class="field"><label for="cloud-file">Video MP4 / WebM (tối đa 50 MB)</label><input id="cloud-file" type="file" accept="video/mp4,video/webm" required></div></div>
+      <div class="field"><label for="cloud-desc">Mô tả</label><textarea id="cloud-desc" rows="2" maxlength="300" placeholder="Nguồn học liệu, nội dung, nhịp điệu..."></textarea></div><label class="check"><input type="checkbox" id="cloud-rights" required> Tôi có quyền đưa video mẫu này lên thư viện dùng chung.</label>
+      <div class="button-row"><button type="submit" class="btn primary" id="cloud-upload-btn">Tải video lên R2</button><span id="cloud-state" class="tag">Đang kết nối…</span></div><p id="cloud-upload-status" class="hint" role="status"></p></form>
+    </div>
+  </section>
+
+  <section id="page-report" class="page">
+    <header class="heading"><h1>Báo cáo kết quả</h1><p>Xem điểm nhóm, phát lại khung xương nhiều màu và theo dõi tiến bộ qua các buổi tập.</p></header>
+    <div class="tabs"><button class="tab active" data-report-tab="current">Kết quả mới nhất</button><button class="tab" data-report-tab="history">Lịch sử phân tích online</button></div>
+    <div id="report-current" class="tab-panel">
+      <div id="report-empty" class="card blank"><h2>Chưa có kết quả phân tích</h2><p>Hãy luyện tập bằng camera hoặc phân tích video nhóm để tạo báo cáo.</p><button class="btn secondary" id="report-go">Đến phần phân tích</button></div>
+      <div id="report-area" hidden>
+        <div class="metrics"><div class="card metric"><small>ĐIỂM CHUNG</small><strong id="metric-score">—</strong><span>Chỉ số AI tham khảo</span></div><div class="card metric"><small>ĐỘ BAO PHỦ</small><strong id="metric-coverage">—</strong><span>Khung đủ điều kiện</span></div><div class="card metric"><small>ĐOẠN CẦN XEM LẠI</small><strong id="metric-flags">—</strong><span>Cảnh báo tư thế / tracking</span></div></div>
+        <div class="card report-card"><div class="section-heading"><h2 id="report-title">Buổi tập</h2><span class="hint" id="report-time"></span></div><div class="score-grid"><div><small>Độ chính xác tư thế</small><strong id="metric-accuracy">—</strong></div><div><small>Độ ổn định tham khảo</small><strong id="metric-stability">—</strong></div><div><small>Đồng đều giữa các tư thế</small><strong id="metric-synchrony">—</strong></div><div><small>Đánh giá tracking</small><strong class="smaller" id="metric-reliability">—</strong></div></div><p class="hint" id="report-method-note">Các điểm thành phần là ước lượng, không phải thang đánh giá đã được chuẩn hoá.</p></div>
+        <div class="card report-card"><div class="section-heading"><h2>Video phân tích với khung xương AI</h2><span class="tag" id="review-status">CHỜ VIDEO</span></div>
+          <div class="review-grid"><div><div class="video-box"><video id="review-video" controls playsinline preload="metadata"></video><canvas id="review-canvas"></canvas><div id="review-empty" class="empty-video">Video sẽ hiển thị khi có kết quả</div></div><p class="hint">Khung xương màu phản ánh mức sai lệch tại những thời điểm AI đủ dữ liệu.</p></div>
+          <div><div class="video-box"><video id="review-reference" controls playsinline preload="metadata"></video><div id="review-reference-empty" class="empty-video">Video mẫu để đối chiếu</div></div><p class="hint">Video giáo viên — hai video có thể được tua đồng bộ bằng nút bên dưới.</p></div></div>
+          <div class="button-row review-actions"><button class="btn secondary" id="review-sync">Đồng bộ video mẫu theo thời điểm</button><button class="btn secondary" id="review-clear">Ẩn đường khung xương</button></div>
+          <div class="legend"><span><i style="background:#28bb75"></i> Tương đồng cao</span><span><i style="background:#b7d948"></i> Sai lệch nhẹ</span><span><i style="background:#edbe44"></i> Cần chú ý</span><span><i style="background:#f47744"></i> Sai lệch nhiều</span><span><i style="background:#e34155"></i> Sai lệch lớn</span><span><i style="background:#a7aeb9"></i> Không đủ dữ liệu</span></div>
+          <div class="section-heading"><h2>Các thời điểm cần xem lại</h2><span class="hint">Bấm vào mốc để tua video</span></div><div id="review-events" class="event-list"></div>
+        </div>
+        <div class="card report-card"><div class="section-heading"><h2>Chuyên gia AI tư vấn</h2><span class="tag">GỢI Ý TỰ ĐỘNG</span></div><div id="advice-items" class="advice-list"></div><p class="hint">Lời khuyên được tạo từ dữ liệu tư thế và chất lượng tracking, không thay thế nhận xét của giáo viên hoặc chuyên gia múa.</p></div>
+        <div class="card report-card"><h2>Thông tin giám sát AI</h2><div id="tracking-info" class="tracking-grid"></div><p class="hint">Khung xương gần nhau chỉ là nguy cơ nhầm thứ tự, không chứng minh hệ thống đã đổi ID.</p></div>
+        <div class="card report-card"><div class="section-heading"><h2>Lưu video và báo cáo vào R2</h2><span class="tag">RIÊNG TƯ · GIÁO VIÊN</span></div><p class="hint">Video học sinh và báo cáo chỉ được tải lên khi giáo viên chủ động xác nhận. Học sinh không thể tự mở kho báo cáo.</p><label class="check"><input id="session-rights" type="checkbox"> Tôi xác nhận có quyền lưu và sử dụng video buổi tập trên hệ thống.</label><div class="button-row"><button id="save-session" class="btn primary">Lưu buổi tập online</button><span id="save-session-status" class="hint"></span></div></div>
+        <div class="button-row exports"><button id="export-csv" class="btn secondary">Xuất CSV</button><button id="export-json" class="btn secondary">Xuất báo cáo JSON</button><button id="print-report" class="btn secondary">In / lưu PDF</button></div>
+      </div>
+    </div>
+    <div id="report-history" class="tab-panel" hidden><div class="card report-card"><div class="section-heading"><h2>Lịch sử buổi tập đã lưu online</h2><div class="button-row"><button id="history-refresh" class="btn secondary">Tải lại</button><button id="history-export" class="btn secondary">Xuất danh sách CSV</button></div></div><p class="hint" id="history-status">Đăng nhập quyền giáo viên để xem báo cáo và video riêng tư.</p><div id="history-list" class="history-list"></div></div></div>
+  </section>
+
+  <section id="page-guide" class="page"><header class="heading"><h1>Hướng dẫn sử dụng</h1><p>Quy trình giảng dạy, phân tích và lưu trữ trên FolkDance.</p></header>
+  <div class="guide-grid">
+    <div class="card guide-item"><div class="guide-n">01</div><h2>Đưa bài múa mẫu lên hệ thống</h2><p>Giáo viên mở Quyền giáo viên, xác minh mật khẩu, vào Thư viện bài múa và tải video MP4/WebM lên R2. Bài múa sẽ có trong danh sách dùng chung.</p></div>
+    <div class="card guide-item"><div class="guide-n">02</div><h2>Luyện tập cùng AI</h2><p>Chọn video mẫu, cấp quyền camera, đứng đủ xa để thấy toàn thân rồi bắt đầu. Các đường khung xương chỉ thể hiện sai lệch ước lượng so với mẫu.</p></div>
+    <div class="card guide-item"><div class="guide-n">03</div><h2>Phân tích nhóm</h2><p>Chọn bài mẫu và tải video đã quay cả nhóm. Nên giữ góc máy cố định, đủ sáng, hạn chế các thành viên che nhau. Chọn đúng số người (tối đa 4) để cải thiện kiểm tra dữ liệu.</p></div>
+    <div class="card guide-item"><div class="guide-n">04</div><h2>Xem lại khung xương xanh–đỏ</h2><p>Vào Báo cáo kết quả, phát video đã phân tích và bấm vào các mốc cảnh báo. Xanh là tương đồng cao, đỏ là sai lệch lớn, xám là khung không đủ tin cậy.</p></div>
+    <div class="card guide-item"><div class="guide-n">05</div><h2>Lưu lịch sử online</h2><p>Chỉ giáo viên có quyền mới lưu video và báo cáo vào R2. Tích xác nhận quyền sử dụng trước khi lưu. Mở tab Lịch sử phân tích online để xem lại trên thiết bị khác.</p></div>
+    <div class="card guide-item"><div class="guide-n">06</div><h2>Đọc lời khuyên AI</h2><p>Hệ thống gợi ý điểm cần tập thêm dựa trên góc khớp và độ bao phủ tracking. Giáo viên cần đối chiếu hình ảnh thực tế trước khi kết luận.</p></div>
+  </div><div class="card guide-item privacy"><h2>Quyền riêng tư &amp; giới hạn</h2><p>Video buổi tập chỉ gửi lên R2 khi được giáo viên chủ động lưu. Kho kết quả yêu cầu mật khẩu quản trị và không có liên kết công khai. Video mẫu công bố cho mọi người xem. Không lưu mã định danh học sinh hoặc khẳng định theo dõi chính xác từng người.</p><p>Các điểm AI chưa phải thước đo chuyên môn đã được kiểm chứng; video bị che khuất, xoay góc hoặc lệch nhịp có thể ảnh hưởng kết quả.</p></div>
+  </section>
+  <footer>FolkDance · Học múa dân gian Việt Nam · Tôn trọng quyền riêng tư người học</footer>
+</main></div><div id="toast" class="toast" role="status" aria-live="polite"></div></body></html>
