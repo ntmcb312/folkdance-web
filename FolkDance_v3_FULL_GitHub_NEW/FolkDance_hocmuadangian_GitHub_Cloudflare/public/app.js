@@ -476,12 +476,12 @@ $('review-sync').onclick=()=>{const v=$('review-video'),ref=$('review-reference'
 function exportBlob(data,name,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6000);}
 function csv(value){const txt=String(value??''),safe=/^[\s]*[=+@-]/.test(txt)?"'"+txt:txt;return '"'+safe.replaceAll('"','""')+'"';}
-$('export-json').onclick=()=>{if(latestReport)exportBlob(JSON.stringify(latestReport,null,2),'folkdance-bao-cao.json','application/json');};
+$('export-json').onclick=()=>{if(latestReport)exportBlob(JSON.stringify(latestReport,null,2),'vudieudisan-bao-cao.json','application/json');};
 $('export-csv').onclick=()=>{
  if(!latestReport)return;const g=latestReport.group||{},fields=[
   ['Tên nhóm','Ngày','Bài mẫu','Điểm nhóm','Độ chính xác','Ổn định','Đồng đều','Bao phủ','Cảnh báo','Tin cậy'],
   [latestReport.title,latestReport.date,latestReport.sampleTitle,g.score,g.accuracy,g.stability,g.synchrony,g.coverage,(latestReport.events||[]).length,g.reliability]];
- exportBlob('\uFEFF'+fields.map(row=>row.map(csv).join(',')).join('\r\n'),'folkdance-bao-cao.csv','text/csv;charset=utf-8');
+ exportBlob('\uFEFF'+fields.map(row=>row.map(csv).join(',')).join('\r\n'),'vudieudisan-bao-cao.csv','text/csv;charset=utf-8');
 };
 $('print-report').onclick=()=>window.print();
 
@@ -558,7 +558,7 @@ $('history-export').onclick=()=>{
  if(!history.length)return toast('Chưa có danh sách lịch sử.',true);
  const data=[['Ngày','Buổi tập','Bài múa mẫu','Điểm','Độ bao phủ','Có video'],
   ...history.map(x=>[x.date,x.title,x.sampleTitle,x.score,x.coverage,x.hasVideo?'Có':'Không'])];
- exportBlob('\uFEFF'+data.map(r=>r.map(csv).join(',')).join('\r\n'),'folkdance-lich-su.csv','text/csv;charset=utf-8');
+ exportBlob('\uFEFF'+data.map(r=>r.map(csv).join(',')).join('\r\n'),'vudieudisan-lich-su.csv','text/csv;charset=utf-8');
 };
 loadLibrary();renderHistory();
 

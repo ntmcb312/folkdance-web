@@ -57,3 +57,16 @@ footer{padding:30px 0;color:#967b8a;font-size:11px}.toast{position:fixed;right:2
 .folkdance-guide-note{margin-top:17px;border-radius:12px;background:#fcebf3;border:1px solid #f1d2e1;color:#795568;padding:15px 19px;font-size:12px;line-height:1.75}
 @media(max-width:900px){.folkdance-guide-flow{grid-template-columns:1fr}.folkdance-feature-article>p{text-align:left}}
 @media(max-width:680px){.folkdance-feature-article{padding:21px 19px}.folkdance-feature-article>p{font-size:14px;line-height:1.85}.folkdance-feature-article>.folkdance-article-lead{font-size:16px}.folkdance-pullquote{font-size:16px;padding:18px 18px 18px 22px}.folkdance-editorial-media{margin:22px -5px 27px}.folkdance-mv-admin{padding:10px 14px}.folkdance-guide-step{padding:17px 16px}}
+
+/* Vũ điệu di sản - Ẩn thanh đổi MV giới thiệu khỏi trang công khai.
+   Chỉ thay đổi hiển thị; video hiện tại vẫn phát bình thường.
+   Việc quản lý file MV có thể thực hiện trong Cloudflare R2. */
+#intro-mv-admin { display: none !important; }
+
+/* Tên thương hiệu mới: nhãn dài trên thanh điều hướng vẫn hiển thị gọn ở các màn hình. */
+.brand{align-items:center}
+.brand>div:last-child{flex:1;min-width:0}
+.brand strong{font-size:18px;line-height:1.2;overflow-wrap:break-word;letter-spacing:-.025em}
+/* MV ngay dưới lời mở đầu, không có tiêu đề, kích thước vừa phải. */
+.folkdance-feature-article>.folkdance-editorial-media{max-width:560px;margin:26px auto 34px}
+@media(max-width:680px){.brand strong{font-size:17px}.folkdance-feature-article>.folkdance-editorial-media{margin:19px auto 28px}}
