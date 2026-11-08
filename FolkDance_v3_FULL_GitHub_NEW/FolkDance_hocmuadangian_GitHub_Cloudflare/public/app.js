@@ -561,3 +561,42 @@ $('history-export').onclick=()=>{
  exportBlob('\uFEFF'+data.map(r=>r.map(csv).join(',')).join('\r\n'),'folkdance-lich-su.csv','text/csv;charset=utf-8');
 };
 loadLibrary();renderHistory();
+
+
+// Video biểu diễn công khai trong trang Giới thiệu, lưu độc lập dưới intro/ trên R2.
+// Không sử dụng API sessions/ để tránh lộ video luyện tập riêng tư của học sinh.
+const INTRO_VIDEO_LIMIT=80*1024*1024;
+async function loadIntroVideo(){
+  const video=$('intro-mv-video'),placeholder=$('intro-mv-placeholder'),status=$('intro-mv-status');
+  if(!video||!placeholder)return;
+  try{
+    const response=await fetch('/api/intro/video',{method:'HEAD',cache:'no-store'});
+    if(response.ok){
+      video.src='/api/intro/video?v='+Date.now();
+      video.hidden=false;placeholder.hidden=true;
+      if(status)status.textContent='Video đã được lưu trên R2 và đang hiển thị công khai.';
+    }else{
+      video.pause();video.removeAttribute('src');video.load();video.hidden=true;placeholder.hidden=false;
+      placeholder.textContent=response.status===404?'Video biểu diễn sẽ xuất hiện ở đây sau khi được tải lên hệ thống.':`Chưa thể tải video từ R2 (HTTP ${response.status}).`;
+    }
+  }catch(e){video.hidden=true;placeholder.hidden=false;placeholder.textContent='Chưa thể kết nối kho video giới thiệu.';}
+}
+$('intro-mv-form')?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const file=$('intro-mv-file').files?.[0],status=$('intro-mv-status'),button=$('intro-mv-submit');
+  if(!file)return;
+  if(!/\.mp4$/i.test(file.name)||!file.size||file.size>INTRO_VIDEO_LIMIT){
+    status.textContent='Hãy chọn video .mp4 không quá 80 MB.';return;
+  }
+  if(!adminKey){status.textContent='Hãy xác minh trong mục Quyền giáo viên ở góc trên trước khi tải video.';return;}
+  if(!confirm('Video này sẽ hiển thị công khai cho mọi người truy cập trang Giới thiệu. Bạn xác nhận tiếp tục?'))return;
+  button.disabled=true;status.textContent='Đang tải MV lên R2…';
+  try{
+    await api('/api/intro/video',{method:'POST',headers:authHeaders({'Content-Type':'video/mp4'}),body:file});
+    status.textContent='Đã tải video lên R2 thành công.';event.target.reset();
+    await loadIntroVideo();toast('Đã cập nhật video giới thiệu.');
+    $('intro-mv-admin').open=false;
+  }catch(e){status.textContent='Không thể tải video: '+e.message;toast(e.message,true);}
+  finally{button.disabled=false;}
+});
+loadIntroVideo();
