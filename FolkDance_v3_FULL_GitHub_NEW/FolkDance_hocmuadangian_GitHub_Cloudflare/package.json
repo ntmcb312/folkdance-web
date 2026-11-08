@@ -1,10 +1,10 @@
 {
-  "name": "folkdance-3-pages-r2",
+  "name": "vudieudisan-pages-r2",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs"
   },
   "version": "3.0.0",
-  "description": "FolkDance 3.0 - phân tích nhóm, video R2, lịch sử bảo vệ bằng mật khẩu"
+  "description": "Vũ điệu di sản - hỗ trợ học múa dân gian, phân tích nhóm, lịch sử video R2"
 }
