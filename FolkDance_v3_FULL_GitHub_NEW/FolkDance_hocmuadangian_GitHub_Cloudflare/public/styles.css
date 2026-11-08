@@ -25,3 +25,24 @@ footer{padding:30px 0;color:#967b8a;font-size:11px}.toast{position:fixed;right:2
 .reference-embed{position:absolute;inset:0;width:100%;height:100%}
 .reference-embed iframe{display:block;border:0;width:100%;height:100%}
 .reference-embed[hidden]{display:none}
+
+
+/* Trang giới thiệu FolkDance — phong cách liền mạch, không đề mục đánh số. */
+.folkdance-intro-heading{padding-bottom:20px}
+.folkdance-intro-heading h1{margin-bottom:12px}
+.folkdance-intro-tagline{font-weight:700!important;font-size:clamp(15px,1.7vw,21px)!important;color:#a23a73!important;line-height:1.5}
+.folkdance-intro-story{padding:clamp(21px,3vw,38px);margin-bottom:20px;background:rgba(255,253,255,.96)}
+.folkdance-intro-story p{font-size:15px;line-height:1.85;color:#6a4a5b;margin:0}
+.folkdance-intro-story p+p{margin-top:14px}
+.folkdance-intro-story strong{color:#963c6a}
+.folkdance-intro-media{overflow:hidden;padding:12px;margin-bottom:20px;background:#fff;border:1px solid #efd6e3}
+.folkdance-intro-video{position:relative;width:100%;aspect-ratio:16 / 9;overflow:hidden;border-radius:12px;background:#251b2a}
+.folkdance-intro-video iframe{display:block;position:absolute;inset:0;width:100%;height:100%;border:0}
+.folkdance-intro-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:20px}
+.folkdance-intro-value{padding:23px 21px;background:rgba(255,250,254,.97)}
+.folkdance-intro-symbol{display:inline-flex;align-items:center;justify-content:center;width:41px;height:41px;border-radius:12px;background:#f9deec;color:#ab4480;font-size:22px;margin-bottom:12px}
+.folkdance-intro-value h2{font-size:17px;color:#62304d;margin:0 0 10px}
+.folkdance-intro-value p{font-size:13px;color:#776273;line-height:1.7;margin:0}
+.folkdance-intro-closing{text-align:center;color:#9b4475;font-size:14px;line-height:1.65;font-weight:650;padding:7px 18px 20px}
+@media(max-width:900px){.folkdance-intro-values{grid-template-columns:1fr}.folkdance-intro-value{display:grid;grid-template-columns:48px 1fr;gap:2px 14px}.folkdance-intro-symbol{grid-row:span 2}.folkdance-intro-value h2{margin:0}.folkdance-intro-story p{font-size:14px}}
+@media(max-width:680px){.folkdance-intro-media{padding:7px}.folkdance-intro-video{border-radius:9px}.folkdance-intro-story{margin-bottom:14px}.folkdance-intro-values{gap:12px}}

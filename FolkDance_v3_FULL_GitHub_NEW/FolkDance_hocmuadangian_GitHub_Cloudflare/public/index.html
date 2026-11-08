@@ -13,7 +13,7 @@
     <button class="nav" data-page="group"><span>▦</span> Phân tích nhóm</button>
     <button class="nav" data-page="library"><span>▤</span> Thư viện bài múa</button>
     <button class="nav" data-page="report"><span>◫</span> Báo cáo kết quả</button>
-    <button class="nav" data-page="guide"><span>◎</span> Hướng dẫn sử dụng</button>
+    <button class="nav" data-page="guide"><span>◎</span> Giới thiệu</button>
   </nav>
   <div class="sidebar-end"><span class="line"></span><p>Giữ gìn nét đẹp múa dân gian Việt Nam qua mỗi buổi tập.</p></div>
 </aside>
@@ -93,15 +93,48 @@
     <div id="report-history" class="tab-panel" hidden><div class="card report-card"><div class="section-heading"><h2>Lịch sử buổi tập đã lưu online</h2><div class="button-row"><button id="history-refresh" class="btn secondary">Tải lại</button><button id="history-export" class="btn secondary">Xuất danh sách CSV</button></div></div><p class="hint" id="history-status">Đăng nhập quyền giáo viên để xem báo cáo và video riêng tư.</p><div id="history-list" class="history-list"></div></div></div>
   </section>
 
-  <section id="page-guide" class="page"><header class="heading"><h1>Hướng dẫn sử dụng</h1><p>Quy trình giảng dạy, phân tích và lưu trữ trên FolkDance.</p></header>
-  <div class="guide-grid">
-    <div class="card guide-item"><div class="guide-n">01</div><h2>Đưa bài múa mẫu lên hệ thống</h2><p>Giáo viên mở Quyền giáo viên và xác minh mật khẩu. Trong Thư viện bài múa, có thể tải tệp MP4/WebM lên R2 để AI dùng làm mẫu, hoặc thêm liên kết YouTube/Vimeo để cả lớp xem tham khảo. Liên kết Internet không dùng trực tiếp để chấm điểm AI.</p></div>
-    <div class="card guide-item"><div class="guide-n">02</div><h2>Luyện tập cùng AI</h2><p>Chọn video mẫu, cấp quyền camera, đứng đủ xa để thấy toàn thân rồi bắt đầu. Các đường khung xương chỉ thể hiện sai lệch ước lượng so với mẫu.</p></div>
-    <div class="card guide-item"><div class="guide-n">03</div><h2>Phân tích nhóm</h2><p>Chọn bài mẫu và tải video đã quay cả nhóm. Nên giữ góc máy cố định, đủ sáng, hạn chế các thành viên che nhau. Chọn đúng số người (tối đa 4) để cải thiện kiểm tra dữ liệu.</p></div>
-    <div class="card guide-item"><div class="guide-n">04</div><h2>Xem lại khung xương xanh–đỏ</h2><p>Vào Báo cáo kết quả, phát video đã phân tích và bấm vào các mốc cảnh báo. Xanh là tương đồng cao, đỏ là sai lệch lớn, xám là khung không đủ tin cậy.</p></div>
-    <div class="card guide-item"><div class="guide-n">05</div><h2>Lưu lịch sử online</h2><p>Chỉ giáo viên có quyền mới lưu video và báo cáo vào R2. Tích xác nhận quyền sử dụng trước khi lưu. Mở tab Lịch sử phân tích online để xem lại trên thiết bị khác.</p></div>
-    <div class="card guide-item"><div class="guide-n">06</div><h2>Đọc lời khuyên AI</h2><p>Hệ thống gợi ý điểm cần tập thêm dựa trên góc khớp và độ bao phủ tracking. Giáo viên cần đối chiếu hình ảnh thực tế trước khi kết luận.</p></div>
-  </div><div class="card guide-item privacy"><h2>Quyền riêng tư &amp; giới hạn</h2><p>Video buổi tập chỉ gửi lên R2 khi được giáo viên chủ động lưu. Kho kết quả yêu cầu mật khẩu quản trị và không có liên kết công khai. Video mẫu và liên kết Internet trong thư viện chung có thể được mọi người xem. Không lưu mã định danh học sinh hoặc khẳng định theo dõi chính xác từng người.</p><p>Các điểm AI chưa phải thước đo chuyên môn đã được kiểm chứng; video bị che khuất, xoay góc hoặc lệch nhịp có thể ảnh hưởng kết quả.</p></div>
+  <section id="page-guide" class="page">
+    <header class="heading folkdance-intro-heading">
+      <h1>Giới thiệu FolkDance</h1>
+      <p class="folkdance-intro-tagline">Gìn giữ bản sắc, kết nối thế hệ bằng công nghệ.</p>
+    </header>
+
+    <div class="card folkdance-intro-story">
+      <p><strong>FolkDance</strong> là nền tảng hỗ trợ học tập và thực hành múa dân gian Việt Nam, kết nối nét đẹp văn hóa truyền thống với những trải nghiệm giáo dục hiện đại. Dự án mong muốn mang các điệu múa gần hơn với học sinh, để mỗi bước chân và nhịp điệu trở thành một cách khám phá, trân trọng di sản văn hóa dân tộc.</p>
+      <p>Thông qua thư viện bài múa trực tuyến, luyện tập với camera và công nghệ nhận diện tư thế, FolkDance giúp người học quan sát chuyển động, đối chiếu với bài múa mẫu và nhận gợi ý để cải thiện. Giáo viên có thể xem báo cáo phân tích chung của nhóm và lưu lại những buổi tập để theo dõi quá trình luyện tập.</p>
+      <p>FolkDance đề cao vai trò của người thầy và trải nghiệm thực hành; kết quả từ AI chỉ là thông tin tham khảo, hỗ trợ quan sát và hướng dẫn, không thay thế đánh giá chuyên môn của giáo viên.</p>
+    </div>
+
+    <div class="card folkdance-intro-media">
+      <div class="folkdance-intro-video">
+        <iframe
+          src="https://www.youtube-nocookie.com/embed/fw4AYOC3b4o?rel=0"
+          title="Hình ảnh biểu diễn múa dân gian"
+          loading="lazy"
+          referrerpolicy="strict-origin-when-cross-origin"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowfullscreen></iframe>
+      </div>
+    </div>
+
+    <div class="folkdance-intro-values">
+      <article class="card folkdance-intro-value">
+        <span class="folkdance-intro-symbol" aria-hidden="true">✦</span>
+        <h2>Giáo dục</h2>
+        <p>Khơi gợi hứng thú học tập, rèn luyện khả năng quan sát, phối hợp và tinh thần tập thể qua các bài múa.</p>
+      </article>
+      <article class="card folkdance-intro-value">
+        <span class="folkdance-intro-symbol" aria-hidden="true">❀</span>
+        <h2>Văn hoá</h2>
+        <p>Góp phần gìn giữ, tìm hiểu và lan tỏa những nét đẹp trong nghệ thuật múa dân gian Việt Nam.</p>
+      </article>
+      <article class="card folkdance-intro-value">
+        <span class="folkdance-intro-symbol" aria-hidden="true">✧</span>
+        <h2>Công nghệ AI</h2>
+        <p>Ứng dụng nhận diện tư thế, so sánh chuyển động và trực quan hóa kết quả để hỗ trợ quá trình luyện tập.</p>
+      </article>
+    </div>
+    <p class="folkdance-intro-closing">FolkDance — cùng đưa những điệu múa truyền thống tiếp tục sống động trong lớp học hôm nay.</p>
   </section>
   <footer>FolkDance · Học múa dân gian Việt Nam · Tôn trọng quyền riêng tư người học</footer>
 </main></div><div id="toast" class="toast" role="status" aria-live="polite"></div></body></html>
