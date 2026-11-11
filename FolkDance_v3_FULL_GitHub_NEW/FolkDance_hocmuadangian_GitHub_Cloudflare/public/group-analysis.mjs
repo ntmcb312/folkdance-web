@@ -4,6 +4,7 @@
  * It must NEVER assign a durable identity to a detected person.
  */
 import {getFrame, scorePose} from './scoring.mjs';
+import {countReliable, LEG_JOINTS, CORE_JOINTS} from './pose-quality.mjs';
 
 const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
 const isVisible = (point) => point && Number.isFinite(point.x) && Number.isFinite(point.y)
@@ -61,7 +62,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
   const sampleStep=ordered.length>1?(ordered.at(-1).t-ordered[0].t)/(ordered.length-1):1;
   const observations=[],eventFrames=[];
   let missing=0,unclear=0,close=0,scoreCount=0,lowStreak=0,overLimit=0;
-  let maxDetected=0,previousDetected=null,changed=0,referenceMissed=0;
+  let maxDetected=0,previousDetected=null,changed=0,referenceMissed=0,correctCountFrames=0,fullLegFrames=0,partialLowerFrames=0,partialScoringFrames=0;
   const scores=[],synchronyScores=[],stabilityDeltas=[];let previousValidScore=null;
   for(const frame of ordered){
     const t=frame.t, raw=Array.isArray(frame.poses)?frame.poses:[], poses=raw.slice(0,4);
@@ -73,9 +74,18 @@ export function analyseGroup(frames,referenceFrames,options={}){
     const ref=getFrame(referenceFrames,t);
     const closeNow=tooClose(poses);
     if(closeNow)close++;
-    const usable=ref?.pts?poses.filter(p=>visibilityRatio(p)>=2/3).map(p=>scorePose(ref.pts,p)) .filter(Boolean):[];
+    // Chấm dựa trên các đặc trưng khớp đo được; không bắt mọi điểm ở chân đều phải rõ.
+    // Nếu chân bị váy/quần che, ghi nhận là đánh giá một phần, không tự cho điểm chân.
+    const assessments=ref?.pts?poses.map(p=>scorePose(ref.pts,p)):[];
+    const usable=assessments.filter(Boolean);
     const countOk=expectedCount>0&&detected===expectedCount;
+    if(countOk)correctCountFrames++;
     const frameGood=!!ref?.pts&&countOk&&usable.length===expectedCount;
+    const legsGood=poses.length===expectedCount&&poses.every(p=>countReliable(p,LEG_JOINTS)>=3)
+      && countReliable(ref?.pts,LEG_JOINTS)>=3;
+    if(legsGood)fullLegFrames++;
+    else if(poses.length>0)partialLowerFrames++;
+    if(frameGood&&!legsGood)partialScoringFrames++;
     let frameScore=null;
     if(frameGood){
       frameScore=round(usable.reduce((n,r)=>n+r.score,0)/usable.length);
@@ -94,12 +104,15 @@ export function analyseGroup(frames,referenceFrames,options={}){
     if(frameScore!==null&&frameScore<threshold){lowStreak++;
       if(lowStreak>=2)eventFrames.push({t,code:'pose',label:'Tương đồng tư thế nhóm dưới ngưỡng'});
     }else lowStreak=0;
-    observations.push({t,detected,usable:usable.length,frameScore,close:closeNow,used:frameGood});
+    observations.push({t,detected,usable:usable.length,frameScore,close:closeNow,used:frameGood,legsGood});
   }
   // Events can overlap; group by event category then by time before display.
   const events=[...new Set(eventFrames.map(e=>e.code))].flatMap(code=>mergeEvents(eventFrames.filter(e=>e.code===code),sampleStep))
     .sort((a,b)=>a.start-b.start||a.code.localeCompare(b.code)).slice(0,60);
   const coverage=ordered.length?round(scoreCount/ordered.length*100):0;
+  const detectionCoverage=ordered.length?round(correctCountFrames/ordered.length*100):0;
+  const referenceCoverage=ordered.length?round((ordered.length-referenceMissed)/ordered.length*100):0;
+  const lowerBodyCoverage=ordered.length?round(fullLegFrames/ordered.length*100):0;
   const accuracy=scoreCount>=4?round(scores.reduce((a,b)=>a+b,0)/scoreCount):null;
   // Stability is a *proxy*: consistency of pose-similarity over adjacent sampled observations.
   // Synchrony is a *proxy*: spread of similarity scores across visible members (not true musical timing).
@@ -108,7 +121,8 @@ export function analyseGroup(frames,referenceFrames,options={}){
   const synchrony=accuracy===null?null:round(synchronyScores.reduce((a,b)=>a+b,0)/synchronyScores.length);
   const score=scoreCount>=4&&coverage>=60?round(accuracy*.4+stability*.3+synchrony*.3):null;
   const riskPct=ordered.length?round(close/ordered.length*100):0;
-  const reliability=coverage<60?'Không đủ dữ liệu':!requested?'Cần xác nhận số người':coverage<85||riskPct>12?'Cần giáo viên kiểm tra':'Quan sát tương đối ổn định';
+  const reliability=coverage<60?'Không đủ dữ liệu':!requested?'Cần xác nhận số người':
+    lowerBodyCoverage<60?'Thiếu dữ liệu chân':coverage<85||riskPct>12?'Cần giáo viên kiểm tra':'Quan sát tương đối ổn định';
   const note=score===null?'Không công bố điểm vì dữ liệu chưa đủ. Không tự trừ điểm khi mất phát hiện.':
     `Điểm tham khảo được tính trên ${scoreCount}/${ordered.length} khung đủ điều kiện; không chấm riêng từng người.`;
   const flags=events.map(e=>({id:'Cả nhóm',t:e.start,part:e.label,score:e.code==='pose'?threshold-1:'—'}));
@@ -116,7 +130,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
     version:2,kind:'Nhóm — không định danh cá nhân',source:'FolkDance browser pose33 · tối đa 4 người',
     people:[{id:'Cả nhóm',score,frames:scoreCount,comment:note}],flags,
     group:{expectedCount,inferred:!requested,maxDetected,totalFrames:ordered.length,validFrames:scoreCount,
-      coverage,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
+      coverage,detectionCoverage,referenceCoverage,lowerBodyCoverage,partialLowerFrames,partialScoringFrames,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
       refMissingFrames:referenceMissed,changedCountFrames:changed,reliability,
       score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
     events,notes:[
@@ -125,6 +139,8 @@ export function analyseGroup(frames,referenceFrames,options={}){
       'Không áp dụng điểm phạt cho khung thiếu người/khớp. Điểm số chỉ tính trên các khung đủ dữ liệu.',
       'So sánh với một người mẫu giả định cả nhóm thực hiện cùng động tác và đúng nhịp. Các vai múa khác nhau cần mẫu riêng.',
       'Độ bao phủ là tỷ lệ khung đủ điều kiện, KHÔNG phải xác suất AI nhận diện đúng hoặc độ chính xác tracking.',
+      'Khung đủ số người, khung có mẫu và khung có khớp chân đủ tin cậy được đo riêng. Điểm từ khung thiếu chân chỉ đánh giá phần cơ thể còn thấy rõ.',
+      'Đường xám nét đứt trong video chỉ là ước lượng hình ảnh: KHÔNG được đưa vào phép chấm.',
       'Độ ổn định và độ đồng đều chỉ là chỉ số ước lượng từ điểm tư thế, không trực tiếp đo nhịp âm nhạc.'
     ]
   };
