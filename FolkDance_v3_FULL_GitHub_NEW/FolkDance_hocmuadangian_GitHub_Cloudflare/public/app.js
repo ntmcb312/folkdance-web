@@ -1,6 +1,7 @@
 import {scorePose,getFrame,summarize} from './scoring.mjs';
 import {analyseGroup,visibilityRatio} from './group-analysis.mjs';
 import {displayPoseForFrame, reliableJoint} from './pose-quality.mjs';
+import {detailedFeedback} from './ai-feedback.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -11,7 +12,8 @@ const MODEL_URLS={
 };
 const TASKS_URL='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm';
 const WASM_URL='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm';
-const REVIEW_THRESHOLD=70,VIDEO_LIMIT=50*1024*1024;
+const REVIEW_THRESHOLD=70,VIDEO_LIMIT=500*1024*1024;
+const gradingCss=document.createElement('link');gradingCss.rel='stylesheet';gradingCss.href=new URL('./ai-feedback.css',import.meta.url).href;document.head.append(gradingCss);
 const BONES=[[11,12],[11,13],[13,15],[15,17],[15,19],[15,21],[12,14],[14,16],[16,18],[16,20],[16,22],
   [11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[24,26],[26,28],[28,30],[30,32]];
 let library=[],internetLinks=[],adminKey='',currentReferenceId='',poseTask=null,poseTaskModel=null,poseLoading=null,clock=0,stream=null,cameraTick=0;
@@ -49,6 +51,44 @@ async function api(path,opts={}){
  let data=null;try{data=await r.json();}catch{data={error:`Máy chủ trả về HTTP ${r.status} không phải JSON.`};}
  if(!r.ok)throw Error(data?.error||`HTTP ${r.status}`);return data;
 }
+// Tải theo phần 8 MiB để mỗi request đều dưới giới hạn Cloudflare Pages/Workers.
+// Mật khẩu quản trị chỉ ở request API; không bao giờ lưu trong URL hay localStorage.
+async function uploadR2InParts(file,info,onProgress=()=>{}){
+ if(!file||file.size<1||file.size>VIDEO_LIMIT)throw Error('Mỗi video phải có dung lượng từ 1 byte đến tối đa 500 MB.');
+ if(!['video/mp4','video/webm'].includes(file.type))throw Error('Chỉ hỗ trợ MP4 hoặc WebM.');
+ const headers=authHeaders({'Content-Type':'application/json'});
+ onProgress('Đang tạo phiên tải lên R2…');
+ const started=await api('/api/uploads',{method:'POST',headers,body:JSON.stringify({action:'create',type:file.type,size:file.size,...info})});
+ const {key,uploadId}=started;
+ const partSize=started.partBytes||8*1024*1024;
+ const count=Math.ceil(file.size/partSize),parts=[];
+ try{
+  for(let i=0;i<count;i++){
+   const partNumber=i+1,chunk=file.slice(i*partSize,Math.min(file.size,(i+1)*partSize));
+   const query=new URLSearchParams({key,uploadId,partNumber:String(partNumber)});
+   let result=null;
+   for(let retry=0;retry<3;retry++){
+    try{
+     result=await api('/api/uploads/part?'+query.toString(),{method:'PUT',headers:authHeaders({'Content-Type':'application/octet-stream'}),body:chunk});
+     break;
+    }catch(e){if(retry===2)throw Error('Lỗi tải phần '+partNumber+'/'+count+': '+e.message);}
+   }
+   parts.push(result);
+   onProgress('Đang tải video lên R2: '+Math.round(partNumber/count*100)+'% ('+partNumber+'/'+count+' phần)');
+  }
+  onProgress('Đang hoàn tất và kiểm tra dung lượng…');
+  return await api('/api/uploads',{method:'POST',headers,body:JSON.stringify({action:'complete',key,uploadId,size:file.size,parts})});
+ }catch(error){
+  try{await api('/api/uploads',{method:'POST',headers,body:JSON.stringify({action:'abort',key,uploadId})});}catch{}
+  throw error;
+ }
+}
+// Cập nhật chú thích mà không ghi đè HTML/CSS tùy biến hiện tại.
+const cloudVideoLabel=$('cloud-file')?.closest('.field')?.querySelector('label');
+if(cloudVideoLabel)cloudVideoLabel.textContent='Tệp video MP4 / WebM (tối đa 500 MB mỗi video)';
+const studentVideoLabel=$('group-file')?.closest('.field')?.querySelector('label');
+if(studentVideoLabel)studentVideoLabel.textContent='Video nhóm học sinh (tối đa 500 MB; chỉ phân tích đoạn thời lượng đã chọn)';
+
 $('admin-login').onclick=async()=>{
  const pass=$('admin-key').value.trim();if(!pass)return toast('Nhập mật khẩu giáo viên.',true);
  $('admin-status').textContent='Đang xác minh…';
@@ -129,11 +169,10 @@ $('cloud-upload-form').addEventListener('submit',async event=>{
  event.preventDefault();const file=$('cloud-file').files?.[0],title=$('cloud-title').value.trim(),desc=$('cloud-desc').value.trim();
  if(!file||!title)return;
  if(!['video/mp4','video/webm'].includes(file.type)||file.size>VIDEO_LIMIT||file.size<1)
-  return toast('Chỉ chấp nhận MP4 / WebM từ 1 byte đến 50 MB.',true);
+  return toast('Chỉ chấp nhận MP4 / WebM đến 500 MB mỗi video.',true);
  const btn=$('cloud-upload-btn');btn.disabled=true;$('cloud-upload-status').textContent='Đang tải video lên R2…';
  try{
-  await api('/api/videos',{method:'POST',headers:authHeaders({'Content-Type':file.type,'x-video-title':encodeURIComponent(title),
-   'x-video-description':encodeURIComponent(desc)}),body:file});
+  await uploadR2InParts(file,{kind:'sample',title,description:desc},text=>$('cloud-upload-status').textContent=text);
   event.target.reset();await loadLibrary();$('cloud-upload-status').textContent='Đã lưu video vào thư viện chung.';toast('Đã tải video mẫu lên R2.');
  }catch(e){$('cloud-upload-status').textContent='Lỗi: '+e.message;toast(e.message,true);}finally{btn.disabled=false;}
 });
@@ -433,7 +472,7 @@ $('group-form').addEventListener('submit',async event=>{
  const sampleId=$('group-reference').value,file=$('group-file').files?.[0],groupName=$('group-name').value.trim();
  if(!file||!sampleId||!groupName)return toast('Chọn video mẫu, tên nhóm và video luyện tập.',true);
  if(!['video/mp4','video/webm'].includes(file.type))return toast('Chỉ hỗ trợ MP4 hoặc WebM.',true);
- if(file.size>200*1024*1024)return toast('Video phân tích không được vượt 200 MB.',true);
+ if(file.size>VIDEO_LIMIT)return toast('Video học sinh không được vượt 500 MB.',true);
  groupAnalysing=true;
  const max=Number($('group-duration').value),model=groupQualitySelect.value,progress=$('group-progress'),btn=$('group-submit');btn.disabled=true;
  let video=null,url=null;
@@ -485,7 +524,28 @@ function setReport(report,file){latestReport=report;
  if(file){openReviewBlob(file);}else{closeReviewBlob();$('review-empty').hidden=false;$('review-status').textContent='CHƯA CÓ VIDEO';}
 }
 function renderAdvice(report){const root=$('advice-items');root.replaceChildren();
- const list=Array.isArray(report.advice)?report.advice:makeAdvice(report);report.advice=list;
+ const {grade,sections}=detailedFeedback(report);
+ let summary=$('ai-grade-summary');
+ if(!summary){summary=document.createElement('section');summary.id='ai-grade-summary';summary.className='ai-grade-summary';root.before(summary);}
+ summary.replaceChildren();
+ const heading=document.createElement('div');heading.className='ai-grade-heading';
+ const disc=document.createElement('div');disc.className='ai-grade-disc';
+ const big=document.createElement('strong');big.textContent=grade?Math.round(report.group.score*10)/10:'—';
+ const level=document.createElement('span');level.textContent=grade?grade.label:'Không đủ dữ liệu';
+ disc.append(big,level);
+ const formula=document.createElement('small');formula.className='ai-grade-formula';formula.textContent='Chính xác 40% · Ổn định 30% · Đồng đều 30%';
+ const caption=document.createElement('p');caption.textContent=grade?
+  'Xếp loại tham khảo theo thang điểm của Vũ điệu di sản.':
+  'Chưa xếp loại khi AI không có điểm hoặc thiếu dữ liệu cần thiết.';
+ const legend=document.createElement('div');legend.className='ai-grade-legend';
+ for(const tier of [['Xuất sắc','85–100'],['Tốt','75–84'],['Khá','65–74'],['Đang phát triển','50–64'],['Cần cải thiện','Dưới 50']]){
+  const item=document.createElement('div');item.className='ai-grade-tier';
+  if(grade?.label===tier[0])item.classList.add('active');
+  const name=document.createElement('strong');name.textContent=tier[0];const range=document.createElement('small');range.textContent=tier[1];item.append(name,range);legend.append(item);
+ }
+ heading.append(disc,caption,formula,legend);summary.append(heading);
+ const prior=Array.isArray(report.advice)?report.advice:makeAdvice(report);
+ const list=[...sections,...prior.filter(x=>x.title!=='Nhận xét tổng quan'&&x.title!=='Chưa đủ dữ liệu để kết luận')];
  for(const item of list){const box=document.createElement('div');box.className='advice-item';
   const emoji=document.createElement('span');emoji.className='emoji';emoji.textContent='✦';
   const details=document.createElement('div'),title=document.createElement('strong'),p=document.createElement('p');
@@ -553,10 +613,9 @@ $('save-session').onclick=async()=>{
  let uploaded=false;
  try{
   if(pendingVideo){
-   if(pendingVideo.size>VIDEO_LIMIT)throw Error('Video quá 50 MB. Hãy nén/cắt video trước khi lưu online. Báo cáo chưa được tải lên.');
+   if(pendingVideo.size>VIDEO_LIMIT)throw Error('Video vượt giới hạn 500 MB mỗi file.');
    if(!['video/mp4','video/webm'].includes(pendingVideo.type))throw Error('Video cần là MP4 hoặc WebM.');
-   status.textContent='Đang tải video buổi tập lên R2…';
-   await api('/api/sessions/video/'+latestReport.reportId,{method:'PUT',headers:authHeaders({'Content-Type':pendingVideo.type}),body:pendingVideo});
+   await uploadR2InParts(pendingVideo,{kind:'session',reportId:latestReport.reportId},text=>status.textContent=text);
    uploaded=true;
   }
   status.textContent='Đang lưu dữ liệu khung xương và báo cáo…';

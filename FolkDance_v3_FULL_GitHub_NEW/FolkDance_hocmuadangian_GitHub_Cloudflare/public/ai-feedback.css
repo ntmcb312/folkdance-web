@@ -1,0 +1,13 @@
+
+/* Chỉ thêm phần trình bày kết quả; không thay thế styles.css hiện hành. */
+.ai-grade-summary{display:grid;grid-template-columns:minmax(0,1fr);margin:0 0 16px;padding:18px;border:1px solid #ecd1e0;border-radius:15px;background:linear-gradient(120deg,#fff7fb,#f5f7ff)}
+.ai-grade-heading{display:grid;grid-template-columns:155px minmax(0,1fr);gap:14px;align-items:center}
+.ai-grade-disc{border-radius:100%;width:138px;height:138px;background:linear-gradient(140deg,#a73977,#dc79a6);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;box-shadow:0 8px 28px #b6427c38}
+.ai-grade-disc strong{font-size:35px;line-height:1.15}.ai-grade-disc span{font-size:13px;font-weight:750;margin:5px 0;max-width:120px}
+.ai-grade-heading>p{margin:0;font-size:13px;color:#7c5670;grid-column:2;grid-row:1;align-self:start;padding-top:8px}
+.ai-grade-formula{font-size:11px;color:#86657a;grid-column:2;grid-row:1;align-self:end;padding-bottom:8px}
+.ai-grade-legend{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;grid-column:1/-1}
+.ai-grade-tier{display:flex;flex-direction:column;gap:3px;text-align:center;padding:9px 5px;background:#fff;border:1px solid #eddae3;border-radius:9px;color:#8c6075;font-size:11px}
+.ai-grade-tier strong{font-size:11px}.ai-grade-tier small{font-size:10px}.ai-grade-tier.active{border:2px solid #b3407d;background:#ffedf5;color:#9e276e}
+@media(max-width:680px){.ai-grade-heading{grid-template-columns:1fr}.ai-grade-disc{margin:auto}.ai-grade-heading>p{grid-column:1;grid-row:auto;text-align:center}.ai-grade-formula{grid-column:1;grid-row:auto;text-align:center}.ai-grade-formula{font-size:11px;color:#86657a;grid-column:2;grid-row:1;align-self:end;padding-bottom:8px}
+.ai-grade-legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
