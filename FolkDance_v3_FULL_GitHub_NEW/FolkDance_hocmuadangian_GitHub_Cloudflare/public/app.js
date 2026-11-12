@@ -3,6 +3,8 @@ import {analyseGroup,visibilityRatio} from './group-analysis.mjs';
 import {displayPoseForFrame, reliableJoint} from './pose-quality.mjs';
 import {detailedFeedback} from './ai-feedback.mjs';
 import {BrowserPersonPose} from './browser-person-pose.mjs';
+import {alignVideoMusic,referenceTime,videoTime} from './audio-sync.mjs';
+import {suggestMotionOffset} from './motion-sync.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -30,6 +32,40 @@ function showPage(page){for(const e of document.querySelectorAll('.page'))e.clas
   for(const e of document.querySelectorAll('.nav'))e.classList.toggle('active',e.dataset.page===page);window.scrollTo(0,0);}
 for(const nav of document.querySelectorAll('.nav'))nav.onclick=()=>showPage(nav.dataset.page);
 $('go-library').onclick=()=>showPage('library');$('report-go').onclick=()=>showPage('group');
+
+// Thu gọn báo cáo bằng JavaScript; KHÔNG cần ghi đè index.html hay styles.css hiện có.
+// Điều này giữ các tùy biến giao diện, nội dung Giới thiệu và MV đã có trên GitHub.
+const obsoleteReliability=$('metric-reliability');obsoleteReliability?.closest('div')?.remove();
+for(const footer of document.querySelectorAll('footer')){
+ if(footer.textContent.trim()==='Vũ điệu di sản · Học múa dân gian Việt Nam · Tôn trọng quyền riêng tư người học')footer.remove();
+}
+const flagMetric=$('metric-flags');
+if(flagMetric)flagMetric.parentElement.querySelector('span')?.replaceChildren(document.createTextNode('Đoạn sai lệch động tác'));
+const reportActions=document.querySelector('.review-actions');
+const syncTools=document.createElement('div');syncTools.id='sync-tools';syncTools.className='sync-tools';syncTools.hidden=true;
+syncTools.innerHTML=`<div class="sync-status" id="sync-status" role="status">Đang xác định độ lệch âm nhạc…</div>
+ <details class="sync-manual"><summary>Điều chỉnh mốc thời gian khi cần</summary>
+ <div class="sync-manual-controls"><label for="sync-offset">Độ lệch video học sinh so với mẫu (giây)</label>
+ <input id="sync-offset" type="number" min="-120" max="120" step="0.1" value="0" aria-describedby="sync-offset-help">
+ <button class="btn secondary" type="button" id="sync-apply">Áp dụng và tính lại điểm</button></div>
+ <p class="hint" id="sync-offset-help">Số dương: nhạc xuất hiện muộn hơn trong video học sinh. Số âm: nhạc xuất hiện sớm hơn. Nếu không đọc được nhạc, hãy đặt mốc thủ công.</p>
+ </details>`;
+reportActions?.before(syncTools);
+const compactCss=document.createElement('style');compactCss.textContent=`
+#tracking-info.tracking-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.score-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sync-tools[hidden]{display:none!important}
+.sync-tools{margin-top:14px;border:1px solid #f0dce6;border-radius:12px;background:#fff9fc;padding:12px 14px}
+.sync-status{font-weight:600;color:#713653;font-size:13px;line-height:1.6}
+.sync-manual{margin-top:9px}
+.sync-manual>summary{font-size:12px;cursor:pointer;color:#985376}
+.sync-manual-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:12px 0 6px}
+.sync-manual-controls>label{font-size:12px;color:#6d4d60}
+.sync-manual-controls>input{width:116px;padding:9px;border:1px solid #e9cfdd;border-radius:8px}
+@media(max-width:680px){.sync-manual-controls{align-items:stretch;flex-direction:column}.sync-manual-controls>input{width:100%}}
+`;document.head.append(compactCss);
+if($('review-sync'))$('review-sync').textContent='Tua video mẫu đến mốc tương ứng';
+
 // Thêm lựa chọn chất lượng ngay bên cạnh thời lượng, không đụng vào HTML/CSS hiện tại.
 const groupQualityField=document.createElement('div');groupQualityField.className='field';
 const groupQualityLabel=document.createElement('label');groupQualityLabel.htmlFor='group-pose-quality';groupQualityLabel.textContent='Độ chi tiết nhận diện AI';
@@ -37,7 +73,10 @@ const groupQualitySelect=document.createElement('select');groupQualitySelect.id=
 for(const [value,label] of [['full','Full · khuyên dùng cho video nhóm'],['lite','Lite · nhanh hơn'],['heavy','Heavy · máy tính mạnh']]){
  const option=document.createElement('option');option.value=value;option.textContent=label;groupQualitySelect.append(option);
 }
+groupQualitySelect.value='heavy';
 groupQualityField.append(groupQualityLabel,groupQualitySelect);
+// Giữ mã chọn Lite / Full / Heavy cho việc khôi phục về sau; ẩn ô trên giao diện.
+groupQualityField.style.display='none';
 $('group-duration').closest('.form-grid')?.append(groupQualityField);
 // Không xóa lựa chọn Lite / Full / Heavy: bổ sung chế độ tách người và giữ chế độ cũ.
 const groupPipelineField=document.createElement('div');groupPipelineField.className='field';
@@ -48,7 +87,10 @@ for(const [value,label] of [
  ['hybrid','Tách từng người · khuyên dùng (trình duyệt)'],
  ['legacy','Nhận diện toàn cảnh · bản cũ']
 ])groupPipelineSelect.add(new Option(label,value));
+groupPipelineSelect.value='hybrid';
 groupPipelineField.append(groupPipelineLabel,groupPipelineSelect);
+// Phân tích nhóm cố định phương thức tách từng người; không xóa thuật toán dự phòng.
+groupPipelineField.style.display='none';
 groupQualityField.after(groupPipelineField);
 // Giữ nguyên giao diện camera, thêm chế độ tách người tùy chọn (không tự ép máy yếu).
 const cameraPipelineField=document.createElement('div');cameraPipelineField.className='field short';
@@ -468,7 +510,7 @@ function makeAdvice(report){
  const g=report.group||{},frames=report.frames||[],refs=report.referenceFrames||[],areas=new Map();
  let badTime=null;
  for(const f of frames){
-  const ref=getFrame(refs,f.t);if(!ref?.pts||!f.poses?.length||g.expectedCount>0&&f.poses.length!==g.expectedCount)continue;
+  const ref=getFrame(refs,referenceTime(f.t,report.sync));if(!ref?.pts||!f.poses?.length||g.expectedCount>0&&f.poses.length!==g.expectedCount)continue;
   for(const pose of f.poses){if(visibilityRatio(pose)<.50)continue;
    const result=scorePose(ref.pts,pose);if(!result)continue;
    if(result.score<REVIEW_THRESHOLD&&badTime===null)badTime=f.t;
@@ -529,13 +571,22 @@ $('group-form').addEventListener('submit',async event=>{
    progress.textContent='Đang tải bộ phát hiện người và mô hình khung xương '+model.toUpperCase()+'…';
    engine=new BrowserPersonPose({modelURL:MODEL_URLS[model],expected:expectedCount});await engine.init();
   }
+  progress.textContent='Đang so khớp âm nhạc để tự căn chỉnh thời gian…';
+  const referenceBlob=await sampleBlob(sampleId);
+  let sync=await alignVideoMusic(referenceBlob,file);
   const refs=await referenceFrames(sampleId,max,p=>progress.textContent='Video mẫu '+Math.round(p*100)+'%',model,engine);
   // Không mang ID/trạng thái từ video mẫu sang video học sinh.
   if(engine)engine.reset();else await freshPoseForVideo(model);
   video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
   url=URL.createObjectURL(file);video.src=url;busy=true;updatePracticeButton();
   const frames=await readFrames(video,max,max<=60?2:1,p=>progress.textContent='Video nhóm '+Math.round(p*100)+'%',engine,expectedCount);
-  const summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount});
+  // Khi không có mốc nhạc đủ chắc chắn, chỉ đề xuất mốc chuyển động, KHÔNG tự áp dụng.
+  if(sync.mode!=='auto'){
+   const suggestion=suggestMotionOffset(frames,refs,{expectedCount});
+   if(suggestion?.confident)sync={...sync,suggestedOffsetSec:suggestion.offsetSec,
+    details:sync.details+' Có gợi ý thời gian từ chuyển động (cần xác nhận).'};
+  }
+  const summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount,sync});
   if(!summary.group.totalFrames||!summary.group.maxDetected)throw Error('AI chưa nhận diện được tư thế nào trong video.');
   const sample=library.find(x=>x.id===sampleId);
   const report={reportId:uuid(),title:groupName,sampleTitle:sample?.title||'',sampleId,kind:'Phân tích nhóm',date:freshTime(),
@@ -543,7 +594,7 @@ $('group-form').addEventListener('submit',async event=>{
     rawExtraFrames:frames.filter(f=>(f.rawDetectedCount??f.poses.length)>expectedCount).length,
     discardedFrames:frames.filter(f=>(f.discardedBoxes||0)>0).length,
     ambiguousTrackFrames:frames.filter(f=>(f.ambiguousMatches||0)>0).length},
-   flags:summary.flags,events:summary.events,frames:compactFrames(frames),referenceFrames:compactRefs(refs),videoExt:null};
+   flags:summary.flags,events:summary.events,sync,frames:compactFrames(frames),referenceFrames:compactRefs(refs),videoExt:null};
   report.advice=makeAdvice(report);pendingVideo=file;setReport(report,file);progress.textContent='Đã phân tích xong. Xem Báo cáo kết quả.';
   showPage('report');showReportTab('current');toast('Đã có kết quả phân tích nhóm.');
  }catch(e){progress.textContent='Lỗi: '+e.message;toast(e.message,true);}
@@ -556,37 +607,59 @@ $('group-form').addEventListener('submit',async event=>{
 function cellDisplay(v){return v===null||v===undefined?'—':String(v);}
 function addMetric(container,label,value){const box=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');
  small.textContent=label;strong.textContent=cellDisplay(value);box.append(small,strong);container.append(box);}
+function movementEvents(report){return report.kind==='Phân tích nhóm'&&report.sync?.mode==='unverified'?[]:(report.events||[]).filter(event=>event.code==='pose');}
+function renderSyncStatus(report){
+ const tools=$('sync-tools');if(!tools)return;
+ const isGroup=report.kind==='Phân tích nhóm';tools.hidden=!isGroup;
+ if(!isGroup)return;
+ const sync=report.sync||{mode:'unverified',offsetSec:0,details:'Báo cáo cũ chưa có đồng bộ âm nhạc.'};
+ const status=$('sync-status'),offset=Number(sync.offsetSec)||0;
+ if(sync.mode==='auto')status.textContent=`Đã tự đồng bộ theo nhạc · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây (độ tin cậy ước lượng ${Math.round((sync.confidence||0)*100)}%).`;
+ else if(sync.mode==='manual')status.textContent=`Đã dùng mốc thời gian do giáo viên xác nhận · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây.`;
+ else status.textContent=`Chưa tự đồng bộ được nhạc. Điểm và mốc sai lệch cần được kiểm tra thủ công. ${sync.details||''}`;
+ $('sync-offset').value=String(sync.mode==='unverified'?(sync.suggestedOffsetSec??0):offset);
+}
+function refreshReportSummary(report){
+ const g=report.group||{},tracking=$('tracking-info');
+ $('metric-score').textContent=g.score==null?'—':g.score+'/100';
+ $('metric-coverage').textContent=cellDisplay(g.coverage)+'%';
+ $('metric-flags').textContent=String(movementEvents(report).length);
+ $('metric-accuracy').textContent=cellDisplay(g.accuracy);
+ $('metric-stability').textContent=cellDisplay(g.stability);
+ $('metric-synchrony').textContent=cellDisplay(g.synchrony);
+ tracking.replaceChildren();
+ addMetric(tracking,'Khung đủ dữ liệu',`${g.validFrames??0}/${g.totalFrames??0}`);
+ addMetric(tracking,'Tỷ lệ tracking',g.detectionCoverage!==undefined?`${g.detectionCoverage}%`:
+  (g.totalFrames?`${Math.round(100*Math.max(0,g.totalFrames-(g.countMismatchFrames||0))/g.totalFrames)}%`:'—'));
+ renderAdvice(report);renderEvents(report);renderSyncStatus(report);
+}
 function setReport(report,file){latestReport=report;
  if(file)pendingVideo=file;
  $('report-empty').hidden=true;$('report-area').hidden=false;
  $('report-title').textContent=report.title;$('report-time').textContent=new Date(report.date).toLocaleString('vi-VN');
- $('metric-score').textContent=cellDisplay(report.group?.score===null?null:report.group?.score+'/100');
- $('metric-coverage').textContent=cellDisplay(report.group?.coverage)+'%';
- $('metric-flags').textContent=(report.events||[]).length;
- $('metric-accuracy').textContent=cellDisplay(report.group?.accuracy);
- $('metric-stability').textContent=cellDisplay(report.group?.stability);
- $('metric-synchrony').textContent=cellDisplay(report.group?.synchrony);
- $('metric-reliability').textContent=report.group?.reliability||'—';
- const g=report.group||{},tracking=$('tracking-info');tracking.replaceChildren();
- addMetric(tracking,'Khung đủ dữ liệu',`${g.validFrames??0}/${g.totalFrames??0}`);
- addMetric(tracking,'Khung thiếu / dư người',g.countMismatchFrames??0);
- addMetric(tracking,'Khung bị che khuất',g.unclearFrames??0);
- addMetric(tracking,'Khung người gần nhau',g.riskFrames??0);
- if(g.detectionCoverage!==undefined)addMetric(tracking,'Đủ số người được phát hiện',g.detectionCoverage+'%');
- if(g.referenceCoverage!==undefined)addMetric(tracking,'Có video mẫu đối chiếu',g.referenceCoverage+'%');
- if(g.lowerBodyCoverage!==undefined)addMetric(tracking,'Khung có đủ dữ liệu khớp chân',g.lowerBodyCoverage+'%');
- if(g.partialLowerFrames!==undefined)addMetric(tracking,'Khung chấm chỉ một phần cơ thể',g.partialLowerFrames);
- if(g.model)addMetric(tracking,'Mô hình nhận diện',g.model.toUpperCase());
- if(g.method)addMetric(tracking,'Phương thức nhận diện',g.method);
- if(g.uncertainTrackFrames!==undefined)addMetric(tracking,'Khung tracking không chắc chắn',g.uncertainTrackFrames);
- if(g.rawExtraFrames!==undefined)addMetric(tracking,'Khung phát hiện thừa người trước lọc',g.rawExtraFrames);
- if(g.discardedFrames!==undefined)addMetric(tracking,'Khung phải loại bớt khung người',g.discardedFrames);
- if(g.ambiguousTrackFrames!==undefined)addMetric(tracking,'Khung có liên kết người chưa chắc chắn',g.ambiguousTrackFrames);
- renderAdvice(report);renderEvents(report);setReviewReference(report.sampleId);
+ refreshReportSummary(report);
+ setReviewReference(report.sampleId);
  $('save-session-status').textContent=report.saved?'Buổi tập đã lưu trong R2.':recordFinalizing?'Đang hoàn tất ghi video camera…':'Chưa lưu buổi tập này vào R2.';
  $('save-session').disabled=!!report.saved||recordFinalizing;$('session-rights').checked=false;
  if(file){openReviewBlob(file);}else{closeReviewBlob();$('review-empty').hidden=false;$('review-status').textContent='CHƯA CÓ VIDEO';}
 }
+$('sync-apply').onclick=()=>{
+ const report=latestReport;if(!report||report.kind!=='Phân tích nhóm')return;
+ const offset=Number($('sync-offset').value);
+ if(!Number.isFinite(offset)||Math.abs(offset)>120)return toast('Mốc lệch phải trong khoảng -120 đến +120 giây.',true);
+ if(!Array.isArray(report.frames)||!Array.isArray(report.referenceFrames)||report.frames.length<2)
+  return toast('Báo cáo thiếu dữ liệu khung xương để tính lại.',true);
+ const sync={mode:'manual',method:'teacher',offsetSec:offset,confidence:1,details:'Mốc được giáo viên xác nhận.'};
+ const previous=report.group||{};
+ const summary=analyseGroup(report.frames,report.referenceFrames,{expectedCount:previous.expectedCount,threshold:REVIEW_THRESHOLD,sync});
+ report.group={...previous,...summary.group};
+ report.events=summary.events;report.flags=summary.flags;report.sync=sync;
+ report.advice=makeAdvice(report);
+ refreshReportSummary(report);
+ if(report.saved)toast('Đã tính lại để xem; báo cáo đã lưu trong R2 chưa được thay đổi.');
+ else toast('Đã áp dụng mốc thời gian và tính lại điểm nhóm.');
+};
+
 function renderAdvice(report){const root=$('advice-items');root.replaceChildren();
  const {grade,sections}=detailedFeedback(report);
  let summary=$('ai-grade-summary');
@@ -616,13 +689,13 @@ function renderAdvice(report){const root=$('advice-items');root.replaceChildren(
   title.textContent=item.title;p.textContent=item.text;details.append(title,p);box.append(emoji,details);root.append(box);}
 }
 function renderEvents(report){const root=$('review-events');root.replaceChildren();
- const events=(report.events||[]).slice(0,70);
- if(!events.length){const p=document.createElement('p');p.className='hint';p.textContent='Không có mốc cảnh báo trong các khung đã lấy mẫu. Điều này không có nghĩa mọi động tác đều đúng.';root.append(p);return;}
+ const events=movementEvents(report).slice(0,70);
+ if(!events.length){const p=document.createElement('p');p.className='hint';p.textContent=report.sync?.mode==='unverified'?'Chưa xác minh được thời điểm nhạc. Hãy điều chỉnh mốc thời gian để xem động tác cần luyện lại.':'Chưa tìm thấy đoạn sai lệch động tác liên tiếp đủ tin cậy; không có nghĩa mọi động tác đều đúng.';root.append(p);return;}
  for(const event of events){const btn=document.createElement('button');btn.className='event-item';
   const text=document.createElement('span');text.textContent=event.label;
   const time=document.createElement('small');time.textContent=event.time||Number(event.start||0).toFixed(1)+' giây';
   btn.append(text,time);btn.onclick=()=>{const v=$('review-video');if(!v.src)return toast('Cần tải video buổi tập để tua tới thời điểm này.',true);
-   v.currentTime=Math.max(0,Number(event.start)||0);v.pause();$('review-reference').currentTime=Math.max(0,Number(event.start)||0);};root.append(btn);}
+   v.currentTime=Math.max(0,Number(event.start)||0);v.pause();$('review-reference').currentTime=Math.max(0,referenceTime(Number(event.start)||0,report.sync));};root.append(btn);}
 }
 function closeReviewBlob(){if(reviewUrl){URL.revokeObjectURL(reviewUrl);reviewUrl=null;}
  $('review-video').pause();$('review-video').removeAttribute('src');$('review-video').load();lastFrameIndex=-1;}
@@ -639,7 +712,7 @@ function reviewLoop(){requestAnimationFrame(reviewLoop);
  const report=latestReport,v=$('review-video');if(!report||!showSkeleton||!v.videoWidth||!v.src)return;
  const ready=prepCanvas($('review-canvas'));if(!ready)return;
  const frame=nearestFrame(report.frames,v.currentTime);if(!frame)return;
- const reference=getFrame(report.referenceFrames,v.currentTime);const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
+ const reference=getFrame(report.referenceFrames,referenceTime(v.currentTime,report.sync));const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
  const g=report.group||{},countOk=g.expectedCount&&frame.poses.length===g.expectedCount;
  for(let k=0;k<frame.poses.length;k++){
   const pose=frame.poses[k];
@@ -664,7 +737,7 @@ requestAnimationFrame(reviewLoop);
 $('review-clear').onclick=()=>{showSkeleton=!showSkeleton;$('review-clear').textContent=showSkeleton?'Ẩn đường khung xương':'Hiện đường khung xương';
  if(!showSkeleton){const view=prepCanvas($('review-canvas'));if(view)view.ctx.clearRect(0,0,view.w,view.h);}};
 $('review-sync').onclick=()=>{const v=$('review-video'),ref=$('review-reference');if(!v.src||!ref.src)return;
- ref.currentTime=v.currentTime;toast('Đã tua video mẫu đến cùng mốc thời gian.');};
+ ref.currentTime=Math.max(0,referenceTime(v.currentTime,latestReport?.sync));toast('Đã tua video mẫu đến mốc thời gian tương ứng.');};
 
 function exportBlob(data,name,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6000);}
@@ -672,8 +745,8 @@ function csv(value){const txt=String(value??''),safe=/^[\s]*[=+@-]/.test(txt)?"'
 $('export-json').onclick=()=>{if(latestReport)exportBlob(JSON.stringify(latestReport,null,2),'vudieudisan-bao-cao.json','application/json');};
 $('export-csv').onclick=()=>{
  if(!latestReport)return;const g=latestReport.group||{},fields=[
-  ['Tên nhóm','Ngày','Bài mẫu','Điểm nhóm','Độ chính xác','Ổn định','Đồng đều','Bao phủ','Cảnh báo','Tin cậy'],
-  [latestReport.title,latestReport.date,latestReport.sampleTitle,g.score,g.accuracy,g.stability,g.synchrony,g.coverage,(latestReport.events||[]).length,g.reliability]];
+  ['Tên nhóm','Ngày','Bài mẫu','Điểm nhóm','Độ chính xác','Ổn định','Đồng đều','Bao phủ','Cảnh báo','Tin cậy','Lệch nhạc (giây)','Đồng bộ'],
+  [latestReport.title,latestReport.date,latestReport.sampleTitle,g.score,g.accuracy,g.stability,g.synchrony,g.coverage,movementEvents(latestReport).length,g.reliability,latestReport.sync?.offsetSec??'',latestReport.sync?.mode||'cũ']];
  exportBlob('\uFEFF'+fields.map(row=>row.map(csv).join(',')).join('\r\n'),'vudieudisan-bao-cao.csv','text/csv;charset=utf-8');
 };
 $('print-report').onclick=()=>window.print();

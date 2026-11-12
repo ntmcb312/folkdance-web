@@ -4,6 +4,7 @@
  * It must NEVER assign a durable identity to a detected person.
  */
 import {getFrame, scorePose} from './scoring.mjs';
+import {referenceTime} from './audio-sync.mjs';
 import {countReliable, LEG_JOINTS, CORE_JOINTS} from './pose-quality.mjs';
 
 const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
@@ -41,7 +42,7 @@ function mergeEvents(frameEvents, step) {
   const maxGap=Math.max(step*1.6,.7);
   for(const entry of frameEvents){
     const last=out.at(-1);
-    if(last && last.code===entry.code && entry.t-last.end<=maxGap){
+    if(last && last.code===entry.code && last.label===entry.label && entry.t-last.end<=maxGap){
       last.end=entry.t;
       last.frames++;
       continue;
@@ -71,7 +72,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
     maxDetected=Math.max(maxDetected,detected);
     if(previousDetected!==null && detected!==previousDetected)changed++;
     previousDetected=detected;
-    const ref=getFrame(referenceFrames,t);
+    const ref=getFrame(referenceFrames,referenceTime(t,options.sync));
     const closeNow=tooClose(poses);
     if(closeNow)close++;
     // Chấm dựa trên các đặc trưng khớp đo được; không bắt mọi điểm ở chân đều phải rõ.
@@ -105,7 +106,11 @@ export function analyseGroup(frames,referenceFrames,options={}){
     if(closeNow)eventFrames.push({t,code:'proximity',label:'Các khung xương gần nhau: nguy cơ nhầm thứ tự'});
     if(trackingUncertain)eventFrames.push({t,code:'uncertain-track',label:'Liên kết người chưa đủ tin cậy để chấm điểm'});
     if(frameScore!==null&&frameScore<threshold){lowStreak++;
-      if(lowStreak>=2)eventFrames.push({t,code:'pose',label:'Tương đồng tư thế nhóm dưới ngưỡng'});
+      if(lowStreak>=2){
+       const candidate=usable.flatMap(x=>Object.entries(x.parts||{})).sort((a,b)=>b[1]-a[1])[0];
+       const part=candidate?.[1]>=28?candidate[0]:'toàn thân';
+       eventFrames.push({t,code:'pose',label:`Động tác cần luyện lại: ${part}`});
+      }
     }else lowStreak=0;
     observations.push({t,detected,usable:usable.length,frameScore,close:closeNow,used:frameGood,legsGood});
   }
@@ -122,11 +127,12 @@ export function analyseGroup(frames,referenceFrames,options={}){
   const stability=accuracy===null?null:round(clamp(100-(stabilityDeltas.length?
     stabilityDeltas.reduce((a,b)=>a+b,0)/stabilityDeltas.length*2:0),0,100));
   const synchrony=accuracy===null?null:round(synchronyScores.reduce((a,b)=>a+b,0)/synchronyScores.length);
-  const score=scoreCount>=4&&coverage>=60?round(accuracy*.4+stability*.3+synchrony*.3):null;
+  const hasVerifiedTime=options.sync?.mode!=='unverified';
+  const score=scoreCount>=4&&coverage>=60&&hasVerifiedTime?round(accuracy*.4+stability*.3+synchrony*.3):null;
   const riskPct=ordered.length?round(close/ordered.length*100):0;
   const reliability=coverage<60?'Không đủ dữ liệu':!requested?'Cần xác nhận số người':
     lowerBodyCoverage<60?'Thiếu dữ liệu chân':coverage<85||riskPct>12?'Cần giáo viên kiểm tra':'Quan sát tương đối ổn định';
-  const note=score===null?'Không công bố điểm vì dữ liệu chưa đủ. Không tự trừ điểm khi mất phát hiện.':
+  const note=score===null?(hasVerifiedTime?'Không công bố điểm vì dữ liệu chưa đủ. Không tự trừ điểm khi mất phát hiện.':'Chưa xác thực mốc nhạc tương ứng; chưa công bố điểm cho tới khi đồng bộ.'):
     `Điểm tham khảo được tính trên ${scoreCount}/${ordered.length} khung đủ điều kiện; không chấm riêng từng người.`;
   const flags=events.map(e=>({id:'Cả nhóm',t:e.start,part:e.label,score:e.code==='pose'?threshold-1:'—'}));
   return {
