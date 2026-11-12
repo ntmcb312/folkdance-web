@@ -1,11 +1,12 @@
 import {scorePose,getFrame,summarize} from './scoring.mjs';
-import {analyseGroup,visibilityRatio} from './group-analysis.mjs';
+import {analyseGroup,visibilityRatio,matchGroupPoses} from './group-analysis.mjs';
 import {displayPoseForFrame, reliableJoint} from './pose-quality.mjs';
 import {detailedFeedback} from './ai-feedback.mjs';
 import {BrowserPersonPose} from './browser-person-pose.mjs';
 import {alignVideoMusic,referenceTime,videoTime} from './audio-sync.mjs';
 import {suggestMotionOffset} from './motion-sync.mjs';
 import {measureTrackingTime} from './tracking-metrics.mjs';
+import {playbackTarget,playbackAdjustment} from './playback-sync.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -65,7 +66,7 @@ const compactCss=document.createElement('style');compactCss.textContent=`
 .sync-manual-controls>input{width:116px;padding:9px;border:1px solid #e9cfdd;border-radius:8px}
 @media(max-width:680px){.sync-manual-controls{align-items:stretch;flex-direction:column}.sync-manual-controls>input{width:100%}}
 `;document.head.append(compactCss);
-if($('review-sync'))$('review-sync').textContent='Tua video mẫu đến mốc tương ứng';
+if($('review-sync'))$('review-sync').textContent='Đồng bộ phát lại hai video';
 
 // Thêm lựa chọn chất lượng ngay bên cạnh thời lượng, không đụng vào HTML/CSS hiện tại.
 const groupQualityField=document.createElement('div');groupQualityField.className='field';
@@ -343,15 +344,15 @@ async function readFrames(video,maxSeconds,fps,cb,engine=null,expectedCount=1){
   if(i%3===0)await pauseForUI();
  }return out;
 }
-async function referenceFrames(id,maxSeconds,cb,model='lite',engine=null){
- const cacheKey=id+':'+maxSeconds+':'+model+':'+(engine?'cropped-person':'whole-frame');
+async function referenceFrames(id,maxSeconds,cb,model='lite',engine=null,expectedPeople=1){
+ const cacheKey=id+':'+maxSeconds+':'+model+':'+(engine?'cropped-person':'whole-frame')+':'+expectedPeople;
  if(referenceFrameCache.has(cacheKey))return referenceFrameCache.get(cacheKey);
  const blob=await sampleBlob(id);const v=document.createElement('video'),url=URL.createObjectURL(blob);
  v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;busy=true;updatePracticeButton();
  try{
   if(engine)engine.reset();else await freshPoseForVideo(model);
-  const frames=await readFrames(v,maxSeconds,2,cb,engine,1);
-  const valid=frames.filter(x=>x.poses?.[0]).map(x=>({t:x.t,pts:x.poses[0]}));
+  const frames=await readFrames(v,maxSeconds,2,cb,engine,expectedPeople);
+  const valid=frames.filter(x=>x.poses?.[0]).map(x=>({t:x.t,pts:x.poses[0],poses:x.poses.slice(0,4)}));
   if(valid.length<4)throw Error('Không nhận diện đủ tư thế người mẫu. Video mẫu cần rõ toàn thân.');
   referenceFrameCache.set(cacheKey,valid);return valid;
  }finally{busy=false;updatePracticeButton();v.removeAttribute('src');v.load();URL.revokeObjectURL(url);}
@@ -483,7 +484,8 @@ function compactFrames(frames){return frames.map(f=>({
  ...(Number.isFinite(f.rawDetectedCount)?{rawDetectedCount:f.rawDetectedCount,acceptedBoxes:f.acceptedBoxes,
   discardedBoxes:f.discardedBoxes,ambiguousMatches:f.ambiguousMatches,trackingUncertain:f.trackingUncertain}: {})
 }));}
-function compactRefs(refs){return refs.map(f=>({t:Number(f.t.toFixed(2)),pts:compressPose(f.pts)}));}
+function compactRefs(refs){return refs.map(f=>({t:Number(f.t.toFixed(2)),pts:compressPose(f.pts),
+  ...(Array.isArray(f.poses)?{poses:f.poses.slice(0,4).map(compressPose)}:{})}));}
 function stopPractice(){if(!practice)return;
  const p=practice;practice=null;clearInterval(p.timer);$('reference-video').pause();
  if(recorder?.state==='recording'){recordFinalizing=true;recorder.stop();}$('live-score').hidden=true;
@@ -514,8 +516,9 @@ function makeAdvice(report){
  let badTime=null;
  for(const f of frames){
   const ref=getFrame(refs,referenceTime(f.t,report.sync));if(!ref?.pts||!f.poses?.length||g.expectedCount>0&&f.poses.length!==g.expectedCount)continue;
-  for(const pose of f.poses){if(visibilityRatio(pose)<.50)continue;
-   const result=scorePose(ref.pts,pose);if(!result)continue;
+  const matches=matchGroupPoses(ref.poses?.length?ref.poses:[ref.pts],f.poses);
+  for(let k=0;k<f.poses.length;k++){const pose=f.poses[k];if(visibilityRatio(pose)<.50)continue;
+   const result=matches[k];if(!result)continue;
    if(result.score<REVIEW_THRESHOLD&&badTime===null)badTime=f.t;
    const prior=areas.get(result.part)||{n:0,total:0};prior.n++;prior.total+=100-result.score;areas.set(result.part,prior);
   }
@@ -577,12 +580,18 @@ $('group-form').addEventListener('submit',async event=>{
   progress.textContent='Đang so khớp âm nhạc để tự căn chỉnh thời gian…';
   const referenceBlob=await sampleBlob(sampleId);
   let sync=await alignVideoMusic(referenceBlob,file);
-  const refs=await referenceFrames(sampleId,max,p=>progress.textContent='Video mẫu '+Math.round(p*100)+'%',model,engine);
+  const identicalTest=sync.method==='identical-file';
+  // Tệp video giống hệt nhau: dùng cùng một lần nhận diện làm phép thử đối chứng.
+  // Tránh hai lượt suy luận chọn người/khung khác nhau rồi báo sai lệch giả.
+  let refs=identicalTest?null:await referenceFrames(sampleId,max,p=>progress.textContent='Video mẫu '+Math.round(p*100)+'%',model,engine,expectedCount);
   // Không mang ID/trạng thái từ video mẫu sang video học sinh.
   if(engine)engine.reset();else await freshPoseForVideo(model);
   video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
   url=URL.createObjectURL(file);video.src=url;busy=true;updatePracticeButton();
   const frames=await readFrames(video,max,max<=60?2:1,p=>progress.textContent='Video nhóm '+Math.round(p*100)+'%',engine,expectedCount);
+  if(identicalTest){
+   refs=frames.filter(f=>f.poses?.length).map(f=>({t:f.t,pts:f.poses[0],poses:f.poses.slice(0,4)}));
+  }
   const sourceVideoDurationSec=video.duration;
   const analyzedDurationSec=Math.min(max,video.duration);
   // Khi không có mốc nhạc đủ chắc chắn, chỉ đề xuất mốc chuyển động, KHÔNG tự áp dụng.
@@ -599,7 +608,8 @@ $('group-form').addEventListener('submit',async event=>{
     rawExtraFrames:frames.filter(f=>(f.rawDetectedCount??f.poses.length)>expectedCount).length,
     discardedFrames:frames.filter(f=>(f.discardedBoxes||0)>0).length,
     ambiguousTrackFrames:frames.filter(f=>(f.ambiguousMatches||0)>0).length},
-   flags:summary.flags,events:summary.events,sync,frames:compactFrames(frames),referenceFrames:compactRefs(refs),videoExt:null};
+   flags:summary.flags,events:summary.events,sync,selfTest:identicalTest,
+   frames:compactFrames(frames),referenceFrames:compactRefs(refs),videoExt:null};
   report.advice=makeAdvice(report);pendingVideo=file;setReport(report,file);progress.textContent='Đã phân tích xong. Xem Báo cáo kết quả.';
   showPage('report');showReportTab('current');toast('Đã có kết quả phân tích nhóm.');
  }catch(e){progress.textContent='Lỗi: '+e.message;toast(e.message,true);}
@@ -619,7 +629,8 @@ function renderSyncStatus(report){
  if(!isGroup)return;
  const sync=report.sync||{mode:'unverified',offsetSec:0,details:'Báo cáo cũ chưa có đồng bộ âm nhạc.'};
  const status=$('sync-status'),offset=Number(sync.offsetSec)||0;
- if(sync.mode==='auto')status.textContent=`Đã tự đồng bộ theo nhạc · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây (độ tin cậy ước lượng ${Math.round((sync.confidence||0)*100)}%).`;
+ if(sync.method==='identical-file')status.textContent='Hai tệp video giống hệt từng byte · mốc lệch 0,0 giây. Đây là phép thử đối chứng bộ AI, không phải đánh giá học sinh.';
+ else if(sync.mode==='auto')status.textContent=`Đã tự đồng bộ theo nhạc · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây (độ tin cậy ước lượng ${Math.round((sync.confidence||0)*100)}%).`;
  else if(sync.mode==='manual')status.textContent=`Đã dùng mốc thời gian do giáo viên xác nhận · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây.`;
  else status.textContent=`Chưa tự đồng bộ được nhạc. Điểm và mốc sai lệch cần được kiểm tra thủ công. ${sync.details||''}`;
  $('sync-offset').value=String(sync.mode==='unverified'?(sync.suggestedOffsetSec??0):offset);
@@ -649,7 +660,13 @@ function refreshReportSummary(report){
  }
  renderAdvice(report);renderEvents(report);renderSyncStatus(report);
 }
+let reviewPlaybackLinked=false;
+function updateReviewSyncButton(){
+ const btn=$('review-sync');if(btn)btn.textContent=reviewPlaybackLinked?'Tắt đồng bộ phát lại':'Bật đồng bộ phát lại';
+}
 function setReport(report,file){latestReport=report;
+ reviewPlaybackLinked=report.kind==='Phân tích nhóm'&&['auto','manual'].includes(report.sync?.mode);
+ updateReviewSyncButton();
  if(file)pendingVideo=file;
  $('report-empty').hidden=true;$('report-area').hidden=false;
  $('report-title').textContent=report.title;$('report-time').textContent=new Date(report.date).toLocaleString('vi-VN');
@@ -673,7 +690,9 @@ $('sync-apply').onclick=()=>{
  report.group={...previous,...summary.group};
  report.events=summary.events;report.flags=summary.flags;report.sync=sync;
  report.advice=makeAdvice(report);
+ reviewPlaybackLinked=true;updateReviewSyncButton();
  refreshReportSummary(report);
+ syncReviewPlayback(true);
  if(report.saved)toast('Đã tính lại để xem; báo cáo đã lưu trong R2 chưa được thay đổi.');
  else toast('Đã áp dụng mốc thời gian và tính lại điểm nhóm.');
 };
@@ -720,24 +739,47 @@ function closeReviewBlob(){if(reviewUrl){URL.revokeObjectURL(reviewUrl);reviewUr
 function openReviewBlob(blob){closeReviewBlob();reviewUrl=URL.createObjectURL(blob);$('review-video').src=reviewUrl;
  $('review-empty').hidden=true;$('review-status').textContent='SẴN SÀNG XEM LẠI';}
 function setReviewReference(sampleId){const v=$('review-reference');v.pause();v.removeAttribute('src');v.load();
- const sample=library.find(x=>x.id===sampleId);if(sample){v.src=videoURL(sample);$('review-reference-empty').hidden=true;}
+ const sample=library.find(x=>x.id===sampleId);if(sample){v.src=videoURL(sample);v.muted=true;$('review-reference-empty').hidden=true;}
  else $('review-reference-empty').hidden=false;}
 function nearestFrame(frames,t){if(!frames?.length)return null;
  let lo=0,hi=frames.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(frames[mid].t<t)lo=mid+1;else hi=mid;}
  const a=frames[lo],b=frames[Math.max(0,lo-1)];const out=Math.abs(a.t-t)<Math.abs(b.t-t)?a:b;
  return Math.abs(out.t-t)>.65?null:out;}
+let referencePlayPending=false;
+/** Keep reference video following the student video's clock; do not chase uncertain offsets. */
+function syncReviewPlayback(force=false){
+ const student=$('review-video'),reference=$('review-reference'),report=latestReport;
+ if(!reviewPlaybackLinked||!report||report.kind!=='Phân tích nhóm'||!student.src||!reference.src||reference.readyState<1)return;
+ const plan=playbackTarget(student.currentTime,report.sync,reference.duration,!student.paused&&!student.ended);
+ if(!plan.verified){reference.pause();return;}
+ const adjust=playbackAdjustment(reference.currentTime,plan.target,{playing:plan.shouldPlay,force});
+ if(adjust.seek&&!reference.seeking){try{reference.currentTime=adjust.to;}catch{}}
+ try{reference.playbackRate=adjust.rate;}catch{}
+ if(!plan.shouldPlay){reference.pause();return;}
+ if(reference.paused&&reference.readyState>=2&&!referencePlayPending){
+  reference.muted=true; // Student sound is the only audio; avoid an echo of the same music.
+  referencePlayPending=true;
+  reference.play().catch(()=>{}).finally(()=>{referencePlayPending=false;});
+ }
+}
+for(const name of ['play','pause','seeked','loadedmetadata'])
+ $('review-video').addEventListener(name,()=>syncReviewPlayback(name!=='play'));
+$('review-reference').addEventListener('loadedmetadata',()=>{ $('review-reference').muted=true;syncReviewPlayback(true);});
 function reviewLoop(){requestAnimationFrame(reviewLoop);
+ syncReviewPlayback();
  const report=latestReport,v=$('review-video');if(!report||!showSkeleton||!v.videoWidth||!v.src)return;
  const ready=prepCanvas($('review-canvas'));if(!ready)return;
  const frame=nearestFrame(report.frames,v.currentTime);if(!frame)return;
  const reference=getFrame(report.referenceFrames,referenceTime(v.currentTime,report.sync));const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
  const g=report.group||{},countOk=g.expectedCount&&frame.poses.length===g.expectedCount;
+ const matches=matchGroupPoses(reference?.poses?.length?reference.poses:(reference?.pts?[reference.pts]:[]),frame.poses);
  for(let k=0;k<frame.poses.length;k++){
-  const pose=frame.poses[k];
-  const eligible=!!reference?.pts&&!!countOk&&visibilityRatio(pose)>=.50;
+  const pose=frame.poses[k],refIndex=matches[k]?.referenceIndex??0;
+  const referencePose=reference?.poses?.[refIndex]||reference?.pts;
+  const eligible=!!referencePose&&!!countOk&&visibilityRatio(pose)>=.50;
   // Hình hiển thị có thể giữ điểm mất dấu ngắn; điểm số vẫn dựa trên dữ liệu THÔ trong báo cáo.
   const display=displayPoseForFrame(report.frames,frame,k,1.15);
-  drawPose(ready.ctx,display,rect,reference?.pts,eligible,pose);
+  drawPose(ready.ctx,display,rect,referencePose,eligible,pose);
   // Track ID is a temporary technical label, not a student's identity.
   const box=frame.trackBoxes?.[k];
   if(box&&Number.isFinite(box.x)&&Number.isFinite(box.w)){
@@ -755,7 +797,12 @@ requestAnimationFrame(reviewLoop);
 $('review-clear').onclick=()=>{showSkeleton=!showSkeleton;$('review-clear').textContent=showSkeleton?'Ẩn đường khung xương':'Hiện đường khung xương';
  if(!showSkeleton){const view=prepCanvas($('review-canvas'));if(view)view.ctx.clearRect(0,0,view.w,view.h);}};
 $('review-sync').onclick=()=>{const v=$('review-video'),ref=$('review-reference');if(!v.src||!ref.src)return;
- ref.currentTime=Math.max(0,referenceTime(v.currentTime,latestReport?.sync));toast('Đã tua video mẫu đến mốc thời gian tương ứng.');};
+ if(!latestReport?.sync||latestReport.sync.mode==='unverified')
+  return toast('Chưa có mốc đồng bộ đáng tin cậy. Vui lòng xác nhận mốc thủ công.',true);
+ reviewPlaybackLinked=!reviewPlaybackLinked;updateReviewSyncButton();
+ if(reviewPlaybackLinked){syncReviewPlayback(true);toast('Hai video đang phát, tạm dừng và tua đồng bộ.');}
+ else {ref.pause();ref.playbackRate=1;toast('Đã tắt liên kết. Có thể phát/tua riêng video mẫu.');}
+};
 
 function exportBlob(data,name,type){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6000);}

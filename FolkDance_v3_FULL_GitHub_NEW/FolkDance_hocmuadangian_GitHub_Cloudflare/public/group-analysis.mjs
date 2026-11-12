@@ -53,6 +53,36 @@ function mergeEvents(frameEvents, step) {
   return out.map(e=>({...e,time:`${timeString(e.start)}${e.end>e.start?`–${timeString(e.end)}`:''} giây`}));
 }
 
+/**
+ * Compare a full reference group against a full student group at one aligned moment.
+ * Optimal one-to-one pairing (at most 4 people) avoids comparing every dancer
+ * against the *first* reference dancer. This is temporal pose matching, NOT an
+ * identity claim. Legacy single-person reference remains supported.
+ */
+export function matchGroupPoses(samplePoses,studentPoses){
+ const refs=(samplePoses||[]).filter(p=>Array.isArray(p)&&p.length>=33);
+ const students=studentPoses||[];
+ if(!refs.length||!students.length)return [];
+ if(refs.length===1)return students.map(p=>{const r=scorePose(refs[0],p);return r?{...r,referenceIndex:0}:null;});
+ if(refs.length<students.length)return students.map(()=>null);
+ const matrix=students.map(p=>refs.map(ref=>scorePose(ref,p)));
+ let best=null,highest=-Infinity;
+ function search(index,used,chosen,score){
+  if(index===students.length){if(score>highest){highest=score;best=[...chosen];}return;}
+  for(let j=0;j<refs.length;j++){
+   if(used.has(j)||!matrix[index][j])continue;
+   // Similarity is dominant. A tiny center proximity preference breaks ties.
+   const a=poseCenter(students[index]),b=poseCenter(refs[j]);
+   const distance=a&&b?Math.hypot(a.x-b.x,a.y-b.y):1;
+   used.add(j);chosen.push({...matrix[index][j],referenceIndex:j});
+   search(index+1,used,chosen,score+matrix[index][j].score+Math.max(0,1-distance)*.25);
+   chosen.pop();used.delete(j);
+  }
+ }
+ search(0,new Set(),[],0);
+ return best||students.map(()=>null);
+}
+
 /** @returns Whole-group report, never member IDs */
 export function analyseGroup(frames,referenceFrames,options={}){
   if(!Array.isArray(frames)||!Array.isArray(referenceFrames)) throw Error('Cần video nhóm và mẫu hợp lệ.');
@@ -78,15 +108,16 @@ export function analyseGroup(frames,referenceFrames,options={}){
     if(closeNow)close++;
     // Chấm dựa trên các đặc trưng khớp đo được; không bắt mọi điểm ở chân đều phải rõ.
     // Nếu chân bị váy/quần che, ghi nhận là đánh giá một phần, không tự cho điểm chân.
-    const assessments=ref?.pts?poses.map(p=>scorePose(ref.pts,p)):[];
+    const referencePoses=ref?.poses?.length?ref.poses:(ref?.pts?[ref.pts]:[]);
+    const assessments=referencePoses.length?matchGroupPoses(referencePoses,poses):[];
     const usable=assessments.filter(Boolean);
     const countOk=expectedCount>0&&detected===expectedCount;
     if(countOk)correctCountFrames++;
     const trackingUncertain=frame.trackingUncertain===true;
     if(trackingUncertain)uncertainTrackFrames++;
-    const frameGood=!!ref?.pts&&countOk&&usable.length===expectedCount&&!trackingUncertain;
+    const frameGood=referencePoses.length>0&&countOk&&usable.length===expectedCount&&!trackingUncertain;
     const legsGood=poses.length===expectedCount&&poses.every(p=>countReliable(p,LEG_JOINTS)>=3)
-      && countReliable(ref?.pts,LEG_JOINTS)>=3;
+      && referencePoses.length>0&&referencePoses.every(p=>countReliable(p,LEG_JOINTS)>=3);
     if(legsGood)fullLegFrames++;
     else if(poses.length>0)partialLowerFrames++;
     if(frameGood&&!legsGood)partialScoringFrames++;
@@ -99,7 +130,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
       if(previousValidScore!==null)stabilityDeltas.push(Math.abs(frameScore-previousValidScore));
       previousValidScore=frameScore;
     }
-    if(!ref?.pts){referenceMissed++;eventFrames.push({t,code:'reference',label:'Thiếu khung mẫu đối chiếu'});}
+    if(!referencePoses.length){referenceMissed++;eventFrames.push({t,code:'reference',label:'Thiếu khung mẫu đối chiếu'});}
     else if(!countOk){
       missing++;
       eventFrames.push({t,code:'count',label:detected<expectedCount?'Phát hiện ít người hơn dự kiến':'Phát hiện nhiều người hơn dự kiến'});
@@ -152,7 +183,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
       'AI so sánh tập hợp tư thế tại mỗi thời điểm; không gán mã hay theo dõi danh tính học sinh.',
       'Khung xương gần nhau hoặc số người phát hiện biến động chỉ là dấu hiệu RỦI RO, không chứng minh đã đổi ID.',
       'Không áp dụng điểm phạt cho khung thiếu người/khớp. Điểm số chỉ tính trên các khung đủ dữ liệu.',
-      'So sánh với một người mẫu giả định cả nhóm thực hiện cùng động tác và đúng nhịp. Các vai múa khác nhau cần mẫu riêng.',
+      'Nếu mẫu có nhiều người, hệ thống ghép tương ứng từng tư thế tại mỗi mốc nhạc. Mẫu chỉ có một người sẽ được đối chiếu với cả nhóm; không xác nhận danh tính.',
       'Độ bao phủ là tỷ lệ khung đủ điều kiện chấm điểm, KHÔNG phải xác suất AI nhận diện đúng.',
       'Tỷ lệ tracking là phần thời gian đã phân tích mà AI ghi nhận đủ khung xương người múa, gồm cả khớp xám; không đánh giá khớp xám là chính xác.',
       'Khung đủ số người, khung có mẫu và khung có khớp chân đủ tin cậy được đo riêng. Điểm từ khung thiếu chân chỉ đánh giá phần cơ thể còn thấy rõ.',

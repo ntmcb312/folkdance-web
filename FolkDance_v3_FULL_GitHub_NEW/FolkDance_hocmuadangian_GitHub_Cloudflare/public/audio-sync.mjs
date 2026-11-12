@@ -123,9 +123,28 @@ export async function decodeVideoAudio(blob,{maxBytes=120*1024*1024}={}){
  finally{await context.close().catch(()=>{});}
 }
 
+/** Byte-exact self-check of two video blobs, performed in bounded-size chunks.
+ * It is intentionally NOT based on filename, duration or appearance.
+ * The file can be large (500 MB), but memory usage stays below a few MB.
+ */
+export async function sameVideoBytes(referenceBlob,studentBlob,{chunkBytes=1024*1024}={}){
+ if(!referenceBlob||!studentBlob||referenceBlob.size!==studentBlob.size||referenceBlob.size<=0)return false;
+ if(referenceBlob===studentBlob)return true;
+ for(let start=0;start<referenceBlob.size;start+=chunkBytes){
+  const end=Math.min(start+chunkBytes,referenceBlob.size);
+  const [a,b]=await Promise.all([referenceBlob.slice(start,end).arrayBuffer(),studentBlob.slice(start,end).arrayBuffer()]);
+  const aa=new Uint8Array(a),bb=new Uint8Array(b);
+  for(let i=0;i<aa.length;i++)if(aa[i]!==bb[i])return false;
+ }
+ return true;
+}
+
 /** Tries audio first; never silently applies a weak match or fabricates audio. */
 export async function alignVideoMusic(referenceBlob,studentBlob){
  try{
+  if(await sameVideoBytes(referenceBlob,studentBlob))
+   return {mode:'auto',method:'identical-file',offsetSec:0,confidence:1,
+    details:'Hai tệp video trùng khớp từng byte. Đồng bộ chính xác mốc 0 giây; đây là phép thử đối chứng, không phải đánh giá học sinh.'};
   const sample=await decodeVideoAudio(referenceBlob);const sampleFeatures=fingerprintAudio(sample);
   const student=await decodeVideoAudio(studentBlob);const studentFeatures=fingerprintAudio(student);
   const result=alignFeatureSequences(sampleFeatures,studentFeatures);
