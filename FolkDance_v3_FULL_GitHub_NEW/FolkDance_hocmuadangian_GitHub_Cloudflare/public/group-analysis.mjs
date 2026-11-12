@@ -62,7 +62,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
   const sampleStep=ordered.length>1?(ordered.at(-1).t-ordered[0].t)/(ordered.length-1):1;
   const observations=[],eventFrames=[];
   let missing=0,unclear=0,close=0,scoreCount=0,lowStreak=0,overLimit=0;
-  let maxDetected=0,previousDetected=null,changed=0,referenceMissed=0,correctCountFrames=0,fullLegFrames=0,partialLowerFrames=0,partialScoringFrames=0;
+  let maxDetected=0,previousDetected=null,changed=0,referenceMissed=0,correctCountFrames=0,fullLegFrames=0,partialLowerFrames=0,partialScoringFrames=0,uncertainTrackFrames=0;
   const scores=[],synchronyScores=[],stabilityDeltas=[];let previousValidScore=null;
   for(const frame of ordered){
     const t=frame.t, raw=Array.isArray(frame.poses)?frame.poses:[], poses=raw.slice(0,4);
@@ -80,7 +80,9 @@ export function analyseGroup(frames,referenceFrames,options={}){
     const usable=assessments.filter(Boolean);
     const countOk=expectedCount>0&&detected===expectedCount;
     if(countOk)correctCountFrames++;
-    const frameGood=!!ref?.pts&&countOk&&usable.length===expectedCount;
+    const trackingUncertain=frame.trackingUncertain===true;
+    if(trackingUncertain)uncertainTrackFrames++;
+    const frameGood=!!ref?.pts&&countOk&&usable.length===expectedCount&&!trackingUncertain;
     const legsGood=poses.length===expectedCount&&poses.every(p=>countReliable(p,LEG_JOINTS)>=3)
       && countReliable(ref?.pts,LEG_JOINTS)>=3;
     if(legsGood)fullLegFrames++;
@@ -101,6 +103,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
       eventFrames.push({t,code:'count',label:detected<expectedCount?'Phát hiện ít người hơn dự kiến':'Phát hiện nhiều người hơn dự kiến'});
     }else if(!frameGood){unclear++;eventFrames.push({t,code:'unclear',label:'Tư thế bị che hoặc thiếu điểm khớp'});}
     if(closeNow)eventFrames.push({t,code:'proximity',label:'Các khung xương gần nhau: nguy cơ nhầm thứ tự'});
+    if(trackingUncertain)eventFrames.push({t,code:'uncertain-track',label:'Liên kết người chưa đủ tin cậy để chấm điểm'});
     if(frameScore!==null&&frameScore<threshold){lowStreak++;
       if(lowStreak>=2)eventFrames.push({t,code:'pose',label:'Tương đồng tư thế nhóm dưới ngưỡng'});
     }else lowStreak=0;
@@ -131,7 +134,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
     people:[{id:'Cả nhóm',score,frames:scoreCount,comment:note}],flags,
     group:{expectedCount,inferred:!requested,maxDetected,totalFrames:ordered.length,validFrames:scoreCount,
       coverage,detectionCoverage,referenceCoverage,lowerBodyCoverage,partialLowerFrames,partialScoringFrames,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
-      refMissingFrames:referenceMissed,changedCountFrames:changed,reliability,
+      refMissingFrames:referenceMissed,changedCountFrames:changed,uncertainTrackFrames,reliability,
       score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
     events,notes:[
       'AI so sánh tập hợp tư thế tại mỗi thời điểm; không gán mã hay theo dõi danh tính học sinh.',
@@ -141,6 +144,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
       'Độ bao phủ là tỷ lệ khung đủ điều kiện, KHÔNG phải xác suất AI nhận diện đúng hoặc độ chính xác tracking.',
       'Khung đủ số người, khung có mẫu và khung có khớp chân đủ tin cậy được đo riêng. Điểm từ khung thiếu chân chỉ đánh giá phần cơ thể còn thấy rõ.',
       'Đường xám nét đứt trong video chỉ là ước lượng hình ảnh: KHÔNG được đưa vào phép chấm.',
+      'Bản tách người trên trình duyệt lọc người theo hộp phát hiện và tính liên tục: không bảo đảm chọn đúng người khi sân khấu có hình người trong phông nền.',
       'Độ ổn định và độ đồng đều chỉ là chỉ số ước lượng từ điểm tư thế, không trực tiếp đo nhịp âm nhạc.'
     ]
   };

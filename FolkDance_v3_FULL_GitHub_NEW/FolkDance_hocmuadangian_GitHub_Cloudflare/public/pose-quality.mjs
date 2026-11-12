@@ -1,3 +1,4 @@
+import {smoothDisplayPose} from './person-tracker.mjs';
 /**
  * Rendering-only temporal aid for partially occluded joints.
  * The output must NEVER be fed back to scoring or stored as measured landmarks.
@@ -33,16 +34,18 @@ export function displayPoseForFrame(frames,frame,index,maxGap=1.15){
  const current=frame?.poses?.[index];if(!Array.isArray(current))return current;
  const pos=frames.indexOf(frame);if(pos<1)return current;
  const center=centroid(current);if(!center)return current;
+ const identity=frame.trackIds?.[index]??null;
  let best=null,bestDist=.22,delta=Infinity;
  for(let j=pos-1;j>=0;j--){
   const prior=frames[j],dt=frame.t-prior.t;
   if(dt>maxGap)break;
   if(dt<=0)continue;
-  for(const candidate of prior.poses||[]){
-   const c=centroid(candidate);if(!c)continue;
+  for(let k=0;k<(prior.poses||[]).length;k++){
+   if(identity!==null && prior.trackIds?.[k]!==identity)continue;
+   const candidate=prior.poses[k];const c=centroid(candidate);if(!c)continue;
    const dist=Math.hypot(center.x-c.x,center.y-c.y);
    if(dist<bestDist){bestDist=dist;best=candidate;delta=dt;}
   }
  }
- return best?fillShortOcclusion(current,best,delta,maxGap):current;
+ return best?fillShortOcclusion(smoothDisplayPose(current,best),best,delta,maxGap):current;
 }
