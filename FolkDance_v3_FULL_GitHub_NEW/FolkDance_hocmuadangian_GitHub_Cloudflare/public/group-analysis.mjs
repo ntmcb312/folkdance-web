@@ -6,6 +6,7 @@
 import {getFrame, scorePose} from './scoring.mjs';
 import {referenceTime} from './audio-sync.mjs';
 import {countReliable, LEG_JOINTS, CORE_JOINTS} from './pose-quality.mjs';
+import {measureTrackingTime} from './tracking-metrics.mjs';
 
 const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
 const isVisible = (point) => point && Number.isFinite(point.x) && Number.isFinite(point.y)
@@ -117,6 +118,11 @@ export function analyseGroup(frames,referenceFrames,options={}){
   // Events can overlap; group by event category then by time before display.
   const events=[...new Set(eventFrames.map(e=>e.code))].flatMap(code=>mergeEvents(eventFrames.filter(e=>e.code===code),sampleStep))
     .sort((a,b)=>a.start-b.start||a.code.localeCompare(b.code)).slice(0,60);
+  const trackingTime=measureTrackingTime(ordered,{
+    expectedCount:expectedCount||1,
+    analyzedDurationSec:options.analyzedDurationSec,
+    sourceVideoDurationSec:options.sourceVideoDurationSec
+  });
   const coverage=ordered.length?round(scoreCount/ordered.length*100):0;
   const detectionCoverage=ordered.length?round(correctCountFrames/ordered.length*100):0;
   const referenceCoverage=ordered.length?round((ordered.length-referenceMissed)/ordered.length*100):0;
@@ -139,7 +145,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
     version:2,kind:'Nhóm — không định danh cá nhân',source:'FolkDance browser pose33 · tối đa 4 người',
     people:[{id:'Cả nhóm',score,frames:scoreCount,comment:note}],flags,
     group:{expectedCount,inferred:!requested,maxDetected,totalFrames:ordered.length,validFrames:scoreCount,
-      coverage,detectionCoverage,referenceCoverage,lowerBodyCoverage,partialLowerFrames,partialScoringFrames,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
+      coverage,detectionCoverage,...trackingTime,referenceCoverage,lowerBodyCoverage,partialLowerFrames,partialScoringFrames,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
       refMissingFrames:referenceMissed,changedCountFrames:changed,uncertainTrackFrames,reliability,
       score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
     events,notes:[
@@ -147,7 +153,8 @@ export function analyseGroup(frames,referenceFrames,options={}){
       'Khung xương gần nhau hoặc số người phát hiện biến động chỉ là dấu hiệu RỦI RO, không chứng minh đã đổi ID.',
       'Không áp dụng điểm phạt cho khung thiếu người/khớp. Điểm số chỉ tính trên các khung đủ dữ liệu.',
       'So sánh với một người mẫu giả định cả nhóm thực hiện cùng động tác và đúng nhịp. Các vai múa khác nhau cần mẫu riêng.',
-      'Độ bao phủ là tỷ lệ khung đủ điều kiện, KHÔNG phải xác suất AI nhận diện đúng hoặc độ chính xác tracking.',
+      'Độ bao phủ là tỷ lệ khung đủ điều kiện chấm điểm, KHÔNG phải xác suất AI nhận diện đúng.',
+      'Tỷ lệ tracking là phần thời gian đã phân tích mà AI ghi nhận đủ khung xương người múa, gồm cả khớp xám; không đánh giá khớp xám là chính xác.',
       'Khung đủ số người, khung có mẫu và khung có khớp chân đủ tin cậy được đo riêng. Điểm từ khung thiếu chân chỉ đánh giá phần cơ thể còn thấy rõ.',
       'Đường xám nét đứt trong video chỉ là ước lượng hình ảnh: KHÔNG được đưa vào phép chấm.',
       'Bản tách người trên trình duyệt lọc người theo hộp phát hiện và tính liên tục: không bảo đảm chọn đúng người khi sân khấu có hình người trong phông nền.',

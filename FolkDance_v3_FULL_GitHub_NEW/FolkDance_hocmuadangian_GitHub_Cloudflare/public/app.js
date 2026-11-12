@@ -5,6 +5,7 @@ import {detailedFeedback} from './ai-feedback.mjs';
 import {BrowserPersonPose} from './browser-person-pose.mjs';
 import {alignVideoMusic,referenceTime,videoTime} from './audio-sync.mjs';
 import {suggestMotionOffset} from './motion-sync.mjs';
+import {measureTrackingTime} from './tracking-metrics.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -490,7 +491,9 @@ function stopPractice(){if(!practice)return;
  const stats=summarize({'Cả nhóm':p.records},REVIEW_THRESHOLD);
  const valid=stats.people[0]?.frames||0,score=stats.people[0]?.score??null;
  const total=p.frames.length,coverage=total?Math.round(valid/total*100):0;
+ const cameraTracking=measureTrackingTime(p.frames,{expectedCount:1});
  const group={score,accuracy:score,stability:null,synchrony:null,coverage,validFrames:valid,totalFrames:total,
+  ...cameraTracking,
   expectedCount:1,countMismatchFrames:total-p.frames.filter(f=>f.poses.length).length,
   unclearFrames:p.frames.filter(f=>f.poses.length&&visibilityRatio(f.poses[0])<2/3).length,
   riskFrames:0,changedCountFrames:0,reliability:coverage<60?'Không đủ dữ liệu':'Cần giáo viên kiểm tra'};
@@ -580,13 +583,15 @@ $('group-form').addEventListener('submit',async event=>{
   video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
   url=URL.createObjectURL(file);video.src=url;busy=true;updatePracticeButton();
   const frames=await readFrames(video,max,max<=60?2:1,p=>progress.textContent='Video nhóm '+Math.round(p*100)+'%',engine,expectedCount);
+  const sourceVideoDurationSec=video.duration;
+  const analyzedDurationSec=Math.min(max,video.duration);
   // Khi không có mốc nhạc đủ chắc chắn, chỉ đề xuất mốc chuyển động, KHÔNG tự áp dụng.
   if(sync.mode!=='auto'){
    const suggestion=suggestMotionOffset(frames,refs,{expectedCount});
    if(suggestion?.confident)sync={...sync,suggestedOffsetSec:suggestion.offsetSec,
     details:sync.details+' Có gợi ý thời gian từ chuyển động (cần xác nhận).'};
   }
-  const summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount,sync});
+  const summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount,sync,analyzedDurationSec,sourceVideoDurationSec});
   if(!summary.group.totalFrames||!summary.group.maxDetected)throw Error('AI chưa nhận diện được tư thế nào trong video.');
   const sample=library.find(x=>x.id===sampleId);
   const report={reportId:uuid(),title:groupName,sampleTitle:sample?.title||'',sampleId,kind:'Phân tích nhóm',date:freshTime(),
@@ -629,8 +634,19 @@ function refreshReportSummary(report){
  $('metric-synchrony').textContent=cellDisplay(g.synchrony);
  tracking.replaceChildren();
  addMetric(tracking,'Khung đủ dữ liệu',`${g.validFrames??0}/${g.totalFrames??0}`);
- addMetric(tracking,'Tỷ lệ tracking',g.detectionCoverage!==undefined?`${g.detectionCoverage}%`:
-  (g.totalFrames?`${Math.round(100*Math.max(0,g.totalFrames-(g.countMismatchFrames||0))/g.totalFrames)}%`:'—'));
+ // Không hiển thị detectionCoverage cũ dưới tên “Tỷ lệ tracking”:
+ // detectionCoverage chỉ đo đúng số người, không đo thời lượng có khung xương.
+ const trackingValue=Number.isFinite(g.trackingCoveragePct)?`${g.trackingCoveragePct}%`:'—';
+ addMetric(tracking,'Tỷ lệ tracking',trackingValue);
+ const trackingCard=tracking.lastElementChild;
+ if(g.fullVideoAnalyzed===false&&trackingCard?.firstElementChild)
+  trackingCard.firstElementChild.textContent='Tỷ lệ tracking (đoạn đã phân tích)';
+ if(trackingCard&&Number.isFinite(g.trackingDurationSec)){
+  const analyzed=g.analyzedDurationSec??0,source=g.sourceVideoDurationSec??analyzed;
+  trackingCard.title=`AI theo dõi ${g.trackingDurationSec}/${analyzed} giây đã phân tích`+
+    (g.fullVideoAnalyzed===false?`; video gốc ${source} giây (chưa phân tích toàn bộ)`:'.')+
+    ' Khớp xám được tính nếu vẫn có khung xương đo được; không đồng nghĩa đủ tin cậy chấm điểm.';
+ }
  renderAdvice(report);renderEvents(report);renderSyncStatus(report);
 }
 function setReport(report,file){latestReport=report;
@@ -651,7 +667,9 @@ $('sync-apply').onclick=()=>{
   return toast('Báo cáo thiếu dữ liệu khung xương để tính lại.',true);
  const sync={mode:'manual',method:'teacher',offsetSec:offset,confidence:1,details:'Mốc được giáo viên xác nhận.'};
  const previous=report.group||{};
- const summary=analyseGroup(report.frames,report.referenceFrames,{expectedCount:previous.expectedCount,threshold:REVIEW_THRESHOLD,sync});
+ const summary=analyseGroup(report.frames,report.referenceFrames,{expectedCount:previous.expectedCount,
+  threshold:REVIEW_THRESHOLD,sync,analyzedDurationSec:previous.analyzedDurationSec,
+  sourceVideoDurationSec:previous.sourceVideoDurationSec});
  report.group={...previous,...summary.group};
  report.events=summary.events;report.flags=summary.flags;report.sync=sync;
  report.advice=makeAdvice(report);
