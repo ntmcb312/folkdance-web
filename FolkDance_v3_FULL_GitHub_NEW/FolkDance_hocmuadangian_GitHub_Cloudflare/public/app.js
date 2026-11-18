@@ -95,15 +95,7 @@ groupPipelineField.append(groupPipelineLabel,groupPipelineSelect);
 // Phân tích nhóm cố định phương thức tách từng người; không xóa thuật toán dự phòng.
 groupPipelineField.style.display='none';
 groupQualityField.after(groupPipelineField);
-// Giữ nguyên giao diện camera, thêm chế độ tách người tùy chọn (không tự ép máy yếu).
-const cameraPipelineField=document.createElement('div');cameraPipelineField.className='field short';
-const cameraPipelineLabel=document.createElement('label');cameraPipelineLabel.htmlFor='camera-pipeline';
-cameraPipelineLabel.textContent='Nhận diện camera';
-const cameraPipelineSelect=document.createElement('select');cameraPipelineSelect.id='camera-pipeline';
-cameraPipelineSelect.add(new Option('Bản cũ · nhanh','legacy'));
-cameraPipelineSelect.add(new Option('Tách từng người · thử nghiệm','hybrid'));
-cameraPipelineField.append(cameraPipelineLabel,cameraPipelineSelect);
-$('practice-duration')?.closest('.field')?.after(cameraPipelineField);
+// Camera luôn dùng chế độ tách từng người (EfficientDet-Lite0 + Pose 33); không còn lựa chọn bản cũ.
 
 function showReportTab(name){
  for(const tab of document.querySelectorAll('[data-report-tab]'))tab.classList.toggle('active',tab.dataset.reportTab===name);
@@ -426,22 +418,19 @@ function cameraLoop(now){if(!stream)return;requestAnimationFrame(cameraLoop);
 $('camera-toggle').onclick=async()=>{
  if(practice)return;
  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;cameraPersonPose?.close();cameraPersonPose=null;$('camera-video').srcObject=null;
-  $('camera-empty').hidden=false;$('camera-status').textContent='CHƯA BẬT';$('camera-toggle').textContent='Bật camera';cameraPipelineSelect.disabled=false;
+  $('camera-empty').hidden=false;$('camera-status').textContent='CHƯA BẬT';$('camera-toggle').textContent='Bật camera';
   const cv=prepCanvas($('skeleton'));if(cv)cv.ctx.clearRect(0,0,cv.w,cv.h);updatePracticeButton();return;}
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera cần trình duyệt hỗ trợ HTTPS.');
   stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false});
   $('camera-video').srcObject=stream;await $('camera-video').play();
   markStatus('Đang tải AI…');
-  if(cameraPipelineSelect.value==='hybrid'){
-   cameraPersonPose=new BrowserPersonPose({modelURL:MODEL_URLS.full,expected:1});
-   await cameraPersonPose.init();cameraPersonPose.reset();
-  }else await ensurePose();
-  cameraPipelineSelect.disabled=true;
+  cameraPersonPose=new BrowserPersonPose({modelURL:MODEL_URLS.full,expected:1});
+  await cameraPersonPose.init();cameraPersonPose.reset();
   $('camera-empty').hidden=true;$('camera-status').textContent='ĐANG BẬT';
   $('camera-toggle').textContent='Tắt camera';markStatus('Camera đã sẵn sàng');$('practice-message').textContent='Đứng đủ xa để thấy toàn thân.';
   updatePracticeButton();requestAnimationFrame(cameraLoop);
- }catch(e){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}cameraPersonPose?.close();cameraPersonPose=null;cameraPipelineSelect.disabled=false;toast(e.message,true);updatePracticeButton();}
+ }catch(e){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}cameraPersonPose?.close();cameraPersonPose=null;toast(e.message,true);updatePracticeButton();}
 };
 window.addEventListener('beforeunload',()=>{stream?.getTracks().forEach(t=>t.stop());cameraPersonPose?.close();});
 function setPracticeState(running){$('practice-start').hidden=running;$('practice-stop').hidden=!running;
