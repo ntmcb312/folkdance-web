@@ -9,8 +9,8 @@
 <aside class="sidebar" aria-label="Điều hướng chính">
   <div class="brand"><div class="brand-mark">✳</div><div><strong>Vũ điệu di sản</strong><small>VĂN HOÁ · GIÁO DỤC · CÔNG NGHỆ</small></div></div>
   <nav>
-    <button class="nav active" data-page="guide"><span>◎</span> Giới thiệu</button>
-    <button class="nav" data-page="news"><span>▥</span> Tin tức &amp; hoạt động</button>
+    <button class="nav active" data-page="news"><span>▥</span> Tin tức &amp; hoạt động</button>
+    <button class="nav" data-page="guide"><span>◎</span> Giới thiệu</button>
     <button class="nav" data-page="practice"><span>◉</span> Luyện tập cùng AI</button>
     <button class="nav" data-page="group"><span>▦</span> Phân tích nhóm</button>
     <button class="nav" data-page="library"><span>▤</span> Thư viện bài múa</button>
@@ -23,7 +23,7 @@
     <details class="admin-box" id="admin-menu"><summary>⚿ Quyền giáo viên</summary><div class="admin-panel"><label for="admin-key">Mật khẩu quản trị</label><input type="password" id="admin-key" autocomplete="off" placeholder="Nhập mật khẩu Cloudflare"><button class="btn primary" id="admin-login" type="button">Xác minh quyền</button><p id="admin-status" class="small">Mật khẩu chỉ giữ trong phiên mở trang này.</p><button class="btn secondary" id="admin-logout" type="button">Khóa quyền</button></div></details>
   </div>
 
-  <section id="page-news" class="page" aria-labelledby="news-title-heading">
+  <section id="page-news" class="page active" aria-labelledby="news-title-heading">
     <header class="heading"><h1 id="news-title-heading">Tin tức &amp; hoạt động</h1><p>Cập nhật hoạt động, tin tức và thành tích của nhà trường.</p></header>
     <p id="news-status" class="news-status" role="status"></p>
 
@@ -142,7 +142,7 @@
     <div id="report-history" class="tab-panel" hidden><div class="card report-card"><div class="section-heading"><h2>Lịch sử buổi tập đã lưu online</h2><div class="button-row"><button id="history-refresh" class="btn secondary">Tải lại</button><button id="history-export" class="btn secondary">Xuất danh sách CSV</button></div></div><p class="hint" id="history-status">Đăng nhập quyền giáo viên để xem báo cáo và video riêng tư.</p><div id="history-list" class="history-list"></div></div></div>
   </section>
 
-  <section id="page-guide" class="page active folkdance-about" aria-labelledby="about-title">
+  <section id="page-guide" class="page folkdance-about" aria-labelledby="about-title">
     <header class="heading folkdance-about-heading">
       <p class="folkdance-about-kicker">GIÁO DỤC · VĂN HOÁ · CÔNG NGHỆ</p>
       <h1 id="about-title">Vũ điệu di sản</h1>
