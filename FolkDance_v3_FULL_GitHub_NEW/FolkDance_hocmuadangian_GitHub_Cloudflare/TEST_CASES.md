@@ -20,3 +20,13 @@
 [ ] Xóa báo cáo đồng thời xóa được video tương ứng.
 [ ] Xuất CSV/JSON và Print to PDF.
 [ ] Kiểm tra giao diện trên máy tính/điện thoại bằng trình duyệt thực.
+
+## Tin tức & hoạt động
+
+[ ] Người xem (chưa nhập mật khẩu) đọc được danh sách, bài và ảnh; KHÔNG thấy khung "Đăng bài".
+[ ] Sau khi xác minh "Quyền giáo viên": đăng được bài có ảnh trên máy tính và điện thoại.
+[ ] Giáo viên sửa/xóa được bài; ảnh cũ bị xóa khỏi R2 khi đổi ảnh hoặc xóa bài.
+[ ] Khóa quyền giáo viên thì khung đăng bài và nút Sửa/Xóa biến mất.
+[ ] `POST /api/news` không có mật khẩu → 401; từ website khác → 403.
+[ ] Nội dung có `<script>` hoặc thẻ HTML hiển thị như chữ thường, không chạy.
+[ ] Trên điện thoại không bị tràn ngang.

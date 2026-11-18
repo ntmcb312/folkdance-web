@@ -1,0 +1,260 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {onRequestGet as listNews, onRequestPost as createNews} from '../functions/api/news/index.js';
+import {onRequestGet as getNews, onRequestPut as updateNews, onRequestDelete as deleteNews} from '../functions/api/news/[id].js';
+import {onRequestPost as uploadImage} from '../functions/api/news/image/index.js';
+import {onRequestGet as getImage, onRequestDelete as deleteImage} from '../functions/api/news/image/[id].js';
+import {sniffImage, summaryOf, metadataFor, validatePostInput, todayVN, CATEGORIES} from '../src/news-api.mjs';
+
+const secret = 'strong-teacher-password-123456';
+const base = 'https://hocmuadangian.pages.dev/api/news';
+
+function bucket() {
+  const store = new Map();
+  return {
+    store,
+    async put(key, body, opts) {
+      store.set(key, {bytes: new Uint8Array(await new Response(body).arrayBuffer()), ...opts});
+      return {key};
+    },
+    async head(key) { const x = store.get(key); return x ? {size: x.bytes.length, httpMetadata: x.httpMetadata} : null; },
+    async get(key) {
+      const x = store.get(key);
+      return x ? {
+        body: new Blob([x.bytes]).stream(), json: async () => JSON.parse(new TextDecoder().decode(x.bytes)),
+        size: x.bytes.length, httpMetadata: x.httpMetadata, customMetadata: x.customMetadata
+      } : null;
+    },
+    async list({prefix}) {
+      return {
+        objects: [...store].filter(([key]) => key.startsWith(prefix)).map(([key, x]) => ({
+          key, customMetadata: x.customMetadata || {}, size: x.bytes.length, uploaded: new Date('2026-11-13T09:00:00Z')
+        })),
+        truncated: false
+      };
+    },
+    async delete(keys) { for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key); }
+  };
+}
+const env = () => ({VIDEO_BUCKET: bucket(), FOLKDANCE_ADMIN_PASSWORD: secret});
+
+function jsonReq(url, method, data, {key = secret, origin} = {}) {
+  const headers = {'content-type': 'application/json'};
+  if (key) headers['x-folkdance-admin-key'] = key;
+  if (origin) headers.origin = origin;
+  return new Request(url, {method, headers, body: data === undefined ? undefined : JSON.stringify(data)});
+}
+function plainReq(url, method, {key = secret, origin} = {}) {
+  const headers = {};
+  if (key) headers['x-folkdance-admin-key'] = key;
+  if (origin) headers.origin = origin;
+  return new Request(url, {method, headers});
+}
+const jpeg = () => new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, ...new Array(40).fill(1)]);
+const png = () => new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ...new Array(40).fill(2)]);
+const ascii = text => [...text].map(c => c.charCodeAt(0));
+const webp = () => new Uint8Array([...ascii('RIFF'), 0, 0, 0, 0, ...ascii('WEBP'), ...new Array(30).fill(3)]);
+function imageReq(bytes, type = 'image/jpeg', {key = secret, origin, length} = {}) {
+  const headers = {'content-type': type};
+  if (length !== null) headers['content-length'] = String(length ?? bytes.length);
+  if (key) headers['x-folkdance-admin-key'] = key;
+  if (origin) headers.origin = origin;
+  return new Request(base + '/image', {method: 'POST', headers, body: bytes, duplex: 'half'});
+}
+const sample = (extra = {}) => ({
+  title: 'Lễ khai giảng năm học 2026–2027', category: 'Hoạt động nhà trường', date: '2026-11-13',
+  content: 'Trong không khí phấn khởi của những ngày đầu năm học mới.\n\nThầy và trò cùng dự lễ khai giảng.', ...extra
+});
+async function publish(e, data = sample()) {
+  const res = await createNews({env: e, request: jsonReq(base, 'POST', data)});
+  assert.equal(res.status, 201, await res.clone().text());
+  return (await res.json()).post;
+}
+async function uploadOk(e, bytes = jpeg(), type = 'image/jpeg') {
+  const res = await uploadImage({env: e, request: imageReq(bytes, type)});
+  assert.equal(res.status, 201, await res.clone().text());
+  return (await res.json()).imageId;
+}
+
+test('Ai cũng đọc được danh sách; thiếu binding báo 503', async () => {
+  assert.equal((await listNews({env: {}})).status, 503);
+  const e = env();
+  const res = await listNews({env: e});
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data.posts, []);
+  assert.deepEqual(data.categories, CATEGORIES);
+});
+
+test('Chỉ giáo viên mới đăng, sửa, xóa bài và tải ảnh', async () => {
+  const e = env();
+  const post = await publish(e);
+  const before = e.VIDEO_BUCKET.store.size;
+  const id = post.id;
+  // Không có mật khẩu / sai mật khẩu
+  for (const key of [null, 'wrong-password-123456']) { // null = không gửi mật khẩu
+    assert.equal((await createNews({env: e, request: jsonReq(base, 'POST', sample(), {key})})).status, 401);
+    assert.equal((await updateNews({env: e, params: {id}, request: jsonReq(base + '/' + id, 'PUT', sample({title: 'Bị sửa'}), {key})})).status, 401);
+    assert.equal((await deleteNews({env: e, params: {id}, request: plainReq(base + '/' + id, 'DELETE', {key})})).status, 401);
+    assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/jpeg', {key})})).status, 401);
+    assert.equal((await deleteImage({env: e, params: {id: crypto.randomUUID() + '.jpg'}, request: plainReq(base + '/image/x', 'DELETE', {key})})).status, 401);
+  }
+  // Yêu cầu từ website khác
+  const evil = 'https://attacker.example';
+  assert.equal((await createNews({env: e, request: jsonReq(base, 'POST', sample(), {origin: evil})})).status, 403);
+  assert.equal((await deleteNews({env: e, params: {id}, request: plainReq(base + '/' + id, 'DELETE', {origin: evil})})).status, 403);
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/jpeg', {origin: evil})})).status, 403);
+  assert.equal(e.VIDEO_BUCKET.store.size, before, 'Không có gì bị thay đổi');
+  const stored = await (await getNews({env: e, params: {id}})).json();
+  assert.equal(stored.title, sample().title);
+});
+
+test('Kiểm tra dữ liệu bài viết', async () => {
+  const e = env();
+  const bad = [
+    sample({title: '   '}), sample({title: 'a'.repeat(151)}), sample({content: ''}),
+    sample({content: 'x'.repeat(20001)}), sample({category: 'Quảng cáo'}), sample({date: '2026-13-45'}),
+    sample({date: '13/11/2026'}), sample({imageId: '../../sessions/videos/x.mp4'}), sample({imageId: 'abc.jpg'})
+  ];
+  for (const data of bad) {
+    const res = await createNews({env: e, request: jsonReq(base, 'POST', data)});
+    assert.equal(res.status, 400, JSON.stringify(data).slice(0, 80));
+  }
+  assert.equal((await createNews({env: e, request: new Request(base, {method: 'POST', headers: {'x-folkdance-admin-key': secret, 'content-type': 'text/plain'}, body: '{}'})})).status, 415);
+  assert.equal((await createNews({env: e, request: new Request(base, {method: 'POST', headers: {'x-folkdance-admin-key': secret, 'content-type': 'application/json'}, body: '{khong-phai-json'})})).status, 400);
+  // Ảnh chưa tải lên
+  const missing = await createNews({env: e, request: jsonReq(base, 'POST', sample({imageId: crypto.randomUUID() + '.jpg'}))});
+  assert.equal(missing.status, 409);
+  assert.equal(e.VIDEO_BUCKET.store.size, 0);
+  // Ký tự điều khiển bị loại, ngày mặc định là hôm nay
+  const post = await publish(e, {title: 'Tin\u0000\u0007 mới', content: 'Dòng 1\r\nDòng 2'});
+  assert.equal(post.title, 'Tin mới');
+  assert.equal(post.content, 'Dòng 1\nDòng 2');
+  assert.equal(post.date, todayVN());
+  assert.equal(post.category, CATEGORIES[0]);
+});
+
+test('Chỉ nhận ảnh JPG/PNG/WebP thật, tối đa 5 MB', async () => {
+  const e = env();
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/svg+xml')})).status, 415);
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/gif')})).status, 415);
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'application/json')})).status, 415);
+  // Khai báo PNG nhưng nội dung là JPEG, hoặc tệp chứa script
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/png')})).status, 415);
+  const script = new TextEncoder().encode('<script>alert(1)</script>'.padEnd(40, ' '));
+  assert.equal((await uploadImage({env: e, request: imageReq(script, 'image/jpeg')})).status, 415);
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/jpeg', {length: null})})).status, 411);
+  assert.equal((await uploadImage({env: e, request: imageReq(jpeg(), 'image/jpeg', {length: 5 * 1024 * 1024 + 1})})).status, 413);
+  assert.equal(e.VIDEO_BUCKET.store.size, 0);
+  assert.match(await uploadOk(e, jpeg(), 'image/jpeg'), /\.jpg$/);
+  assert.match(await uploadOk(e, png(), 'image/png'), /\.png$/);
+  assert.match(await uploadOk(e, webp(), 'image/webp'), /\.webp$/);
+  assert.equal(sniffImage(new Uint8Array(4)), null);
+});
+
+test('Giáo viên đăng bài có ảnh; mọi người xem danh sách, bài đầy đủ và ảnh', async () => {
+  const e = env();
+  const imageId = await uploadOk(e);
+  const post = await publish(e, sample({imageId}));
+  assert.equal(post.imageId, imageId);
+  const list = await (await listNews({env: e})).json();
+  assert.equal(list.posts.length, 1);
+  const item = list.posts[0];
+  assert.equal(item.id, post.id);
+  assert.equal(item.title, 'Lễ khai giảng năm học 2026–2027');
+  assert.equal(item.imageId, imageId);
+  assert.ok(item.summary.startsWith('Trong không khí'));
+  assert.equal('content' in item, false, 'Danh sách không trả nội dung đầy đủ');
+  const full = await (await getNews({env: e, params: {id: post.id}})).json();
+  assert.match(full.content, /lễ khai giảng\./);
+  const img = await getImage({env: e, params: {id: imageId}});
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal(img.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(img.headers.get('cache-control'), /immutable/);
+  assert.equal((await getImage({env: e, params: {id: crypto.randomUUID() + '.jpg'}})).status, 404);
+});
+
+test('Bài mới nhất (theo ngày đăng) đứng đầu', async () => {
+  const e = env();
+  await publish(e, sample({title: 'Bài cũ', date: '2026-09-05'}));
+  await publish(e, sample({title: 'Bài mới', date: '2026-11-13'}));
+  await publish(e, sample({title: 'Bài giữa', date: '2026-10-01'}));
+  const {posts} = await (await listNews({env: e})).json();
+  assert.deepEqual(posts.map(p => p.title), ['Bài mới', 'Bài giữa', 'Bài cũ']);
+});
+
+test('Sửa bài giữ ngày tạo; đổi hoặc gỡ ảnh sẽ xóa ảnh cũ', async () => {
+  const e = env();
+  const first = await uploadOk(e);
+  const post = await publish(e, sample({imageId: first}));
+  // Sửa tiêu đề, không nhắc tới imageId → giữ ảnh
+  let res = await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', {title: 'Tiêu đề mới', content: post.content})});
+  assert.equal(res.status, 200);
+  let updated = (await res.json()).post;
+  assert.equal(updated.title, 'Tiêu đề mới');
+  assert.equal(updated.imageId, first);
+  assert.equal(updated.createdAt, post.createdAt);
+  assert.ok(e.VIDEO_BUCKET.store.has('news/images/' + first));
+  // Thay ảnh mới
+  const second = await uploadOk(e, png(), 'image/png');
+  res = await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', {...sample(), imageId: second})});
+  assert.equal(res.status, 200);
+  assert.equal(e.VIDEO_BUCKET.store.has('news/images/' + first), false, 'Ảnh cũ đã bị xóa');
+  assert.ok(e.VIDEO_BUCKET.store.has('news/images/' + second));
+  // Gỡ ảnh
+  res = await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', {...sample(), imageId: null})});
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).post.imageId, null);
+  assert.equal(e.VIDEO_BUCKET.store.has('news/images/' + second), false);
+  // Sửa bài không tồn tại / dữ liệu sai
+  assert.equal((await updateNews({env: e, params: {id: crypto.randomUUID()}, request: jsonReq(base + '/x', 'PUT', sample())})).status, 404);
+  assert.equal((await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/x', 'PUT', sample({title: ''}))})).status, 400);
+  assert.equal((await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/x', 'PUT', sample({imageId: crypto.randomUUID() + '.jpg'}))})).status, 409);
+});
+
+test('Xóa bài đồng thời xóa ảnh kèm theo; dọn ảnh mồ côi', async () => {
+  const e = env();
+  const imageId = await uploadOk(e);
+  const post = await publish(e, sample({imageId}));
+  const del = await deleteNews({env: e, params: {id: post.id}, request: plainReq(base + '/' + post.id, 'DELETE')});
+  assert.equal(del.status, 200);
+  assert.equal(e.VIDEO_BUCKET.store.size, 0);
+  assert.equal((await deleteNews({env: e, params: {id: post.id}, request: plainReq(base + '/' + post.id, 'DELETE')})).status, 404);
+  const orphan = await uploadOk(e, webp(), 'image/webp');
+  assert.equal((await deleteImage({env: e, params: {id: orphan}, request: plainReq(base + '/image/' + orphan, 'DELETE')})).status, 200);
+  assert.equal(e.VIDEO_BUCKET.store.size, 0);
+});
+
+test('Từ chối mã bài viết và mã ảnh không hợp lệ (không đi ra ngoài tiền tố news/)', async () => {
+  const e = env();
+  for (const id of ['../sessions/reports/x', 'abc', 'null', '%2e%2e', crypto.randomUUID() + '.json']) {
+    assert.equal((await getNews({env: e, params: {id}})).status, 400);
+    assert.equal((await deleteNews({env: e, params: {id}, request: plainReq(base + '/x', 'DELETE')})).status, 400);
+  }
+  for (const id of ['evil.svg', '../../samples/a.mp4', crypto.randomUUID(), crypto.randomUUID() + '.gif']) {
+    assert.equal((await getImage({env: e, params: {id}})).status, 400);
+  }
+});
+
+test('Siêu dữ liệu R2 luôn dưới giới hạn 2 KB dù tiêu đề tiếng Việt dài', async () => {
+  const e = env();
+  const long = 'Ướ'.repeat(75); // 150 ký tự, mỗi ký tự 3 byte
+  const post = await publish(e, sample({title: long, content: 'Ứng dụng đặc biệt ' .repeat(400)}));
+  const meta = e.VIDEO_BUCKET.store.get('news/posts/' + post.id + '.json').customMetadata;
+  const bytes = Object.entries(meta).reduce((n, [k, v]) => n + new TextEncoder().encode(k + v).length, 0);
+  assert.ok(bytes <= 2048, 'siêu dữ liệu ' + bytes + ' byte');
+  assert.equal(meta.title, long);
+  const full = metadataFor({title: long, category: CATEGORIES[0], date: '2026-11-13', content: 'ư'.repeat(5000), createdAt: new Date().toISOString(), imageId: crypto.randomUUID() + '.jpg'});
+  assert.ok(new TextEncoder().encode(JSON.stringify(full)).length < 2048);
+});
+
+test('Hàm phụ: tóm tắt và kiểm tra dữ liệu', () => {
+  assert.equal(summaryOf('Ngắn gọn.'), 'Ngắn gọn.');
+  const s = summaryOf('từ '.repeat(200));
+  assert.ok(s.length <= 161 && s.endsWith('…'));
+  assert.equal(validatePostInput(null).error.length > 0, true);
+  const kept = validatePostInput({title: 'A', content: 'B'}, {category: 'Tin tức', date: '2026-01-02', imageId: null});
+  assert.equal(kept.value.category, 'Tin tức');
+  assert.equal(kept.value.date, '2026-01-02');
+});

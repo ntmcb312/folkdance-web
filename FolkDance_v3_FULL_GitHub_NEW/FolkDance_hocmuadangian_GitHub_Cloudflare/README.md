@@ -13,6 +13,7 @@ FolkDance là ứng dụng web hỗ trợ học múa dân gian Việt Nam, so s�
 - Chuyên gia AI tư vấn: nhận xét và lời khuyên **sinh theo quy tắc từ kết quả tư thế**, không sử dụng API mô hình ngôn ngữ trả phí; không giả danh chuyên gia người thật.
 - **Lịch sử buổi tập trực tuyến**: giáo viên chủ động lưu video + JSON khung xương/báo cáo vào R2; xem lại và xóa bằng mật khẩu.
 - CSV, JSON, in/lưu PDF bằng chức năng in của trình duyệt.
+- **Tin tức & hoạt động của nhà trường**: ai cũng xem được; **chỉ giáo viên (mật khẩu quản trị) đăng, sửa, xóa bài** và tải ảnh minh họa. Nội dung là văn bản thuần (không HTML); ảnh JPG/PNG/WebP được nén ở trình duyệt và máy chủ kiểm tra lại bằng chữ ký tệp.
 
 ## Cấu trúc
 
@@ -23,6 +24,7 @@ public/
   app.js                   Logic chạy trên trình duyệt
   scoring.mjs              So sánh góc khớp
   group-analysis.mjs       Phân tích nhóm không định danh
+  news.mjs / news.css      Trang Tin tức & hoạt động
   assets/folkdance-stage.webp
 functions/
   api/videos/index.js      Danh sách, đăng video mẫu
@@ -30,8 +32,12 @@ functions/
   api/sessions/index.js    Danh sách, lưu báo cáo riêng tư
   api/sessions/[id].js     Đọc/xóa báo cáo riêng tư
   api/sessions/video/[id].js  Tải, đọc, xóa video luyện tập riêng tư
+  api/news/index.js        Danh sách (công khai), đăng bài (giáo viên)
+  api/news/[id].js         Đọc bài (công khai), sửa/xóa (giáo viên)
+  api/news/image/          Tải/xóa ảnh (giáo viên), xem ảnh (công khai)
 src/video-api.mjs          Kiểm tra mật khẩu/quy tắc video mẫu
 src/session-api.mjs        Quy tắc bảo mật và dữ liệu lịch sử
+src/news-api.mjs           Quy tắc, kiểm tra dữ liệu tin tức và ảnh
 wrangler.toml              Cloudflare Pages + bucket R2
 package.json               npm test
 ```
@@ -55,6 +61,8 @@ Chi tiết xem `HUONG_DAN_TRIEN_KHAI_MAIN.md`.
 | `samples/<uuid>.mp4/.webm` | Danh sách và xem công khai; chỉ quản trị đăng/xóa |
 | `sessions/videos/<uuid>.mp4/.webm` | **Riêng tư**, chỉ giáo viên có mật khẩu có thể đọc |
 | `sessions/reports/<uuid>.json` | **Riêng tư**, chỉ giáo viên có mật khẩu có thể đọc |
+| `news/posts/<uuid>.json` | Đọc công khai qua `/api/news`; chỉ giáo viên đăng/sửa/xóa |
+| `news/images/<uuid>.jpg/.png/.webp` | Đọc công khai qua `/api/news/image/<id>`; chỉ giáo viên tải/xóa |
 
 **Giữ bucket R2 ở trạng thái private.** Không bật Public Development URL hay public custom domain cho toàn bucket, vì bucket chung còn chứa video học sinh.
 

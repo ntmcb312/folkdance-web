@@ -3,13 +3,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#6f3053"><meta name="description" content="Vũ điệu di sản — công cụ học múa dân gian và phân tích tư thế nhóm bằng AI.">
 <title>Vũ điệu di sản | Giáo dục - Văn hoá - Công nghệ</title>
-<link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js"></script>
+<link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./news.css"><script type="module" src="./app.js"></script>
 </head><body>
 <div class="shell">
 <aside class="sidebar" aria-label="Điều hướng chính">
   <div class="brand"><div class="brand-mark">✳</div><div><strong>Vũ điệu di sản</strong><small>VĂN HOÁ · GIÁO DỤC · CÔNG NGHỆ</small></div></div>
   <nav>
     <button class="nav active" data-page="guide"><span>◎</span> Giới thiệu</button>
+    <button class="nav" data-page="news"><span>▥</span> Tin tức &amp; hoạt động</button>
     <button class="nav" data-page="practice"><span>◉</span> Luyện tập cùng AI</button>
     <button class="nav" data-page="group"><span>▦</span> Phân tích nhóm</button>
     <button class="nav" data-page="library"><span>▤</span> Thư viện bài múa</button>
@@ -21,6 +22,54 @@
   <div class="topbar"><span>CÔNG CỤ HỖ TRỢ GIẢNG DẠY MÚA TRUYỀN THỐNG VIỆT NAM</span>
     <details class="admin-box" id="admin-menu"><summary>⚿ Quyền giáo viên</summary><div class="admin-panel"><label for="admin-key">Mật khẩu quản trị</label><input type="password" id="admin-key" autocomplete="off" placeholder="Nhập mật khẩu Cloudflare"><button class="btn primary" id="admin-login" type="button">Xác minh quyền</button><p id="admin-status" class="small">Mật khẩu chỉ giữ trong phiên mở trang này.</p><button class="btn secondary" id="admin-logout" type="button">Khóa quyền</button></div></details>
   </div>
+
+  <section id="page-news" class="page" aria-labelledby="news-title-heading">
+    <header class="heading"><h1 id="news-title-heading">Tin tức &amp; hoạt động</h1><p>Cập nhật hoạt động, tin tức và thành tích của nhà trường.</p></header>
+    <p id="news-status" class="news-status" role="status"></p>
+
+    <div id="news-list-view">
+      <div id="news-empty" class="card news-empty" hidden><h2>Chưa có bài viết nào</h2><p>Giáo viên có thể đăng tin tức và hoạt động của nhà trường sau khi xác minh “Quyền giáo viên”.</p></div>
+      <div id="news-top" class="news-top" hidden>
+        <article id="news-featured" class="card news-featured"></article>
+        <aside id="news-highlights-block" class="card news-highlights" aria-labelledby="news-highlights-heading"><h2 id="news-highlights-heading" class="news-subhead">Tin nổi bật</h2><div id="news-highlights"></div></aside>
+      </div>
+      <section id="news-older" hidden aria-labelledby="news-older-heading">
+        <h2 id="news-older-heading" class="news-subhead">Tin đã đăng <span class="count" id="news-count">0</span></h2>
+        <div id="news-grid" class="news-grid"></div>
+        <div id="news-more-block" class="news-more" hidden><button id="news-more" class="btn secondary" type="button">Xem thêm</button></div>
+      </section>
+    </div>
+
+    <article id="news-detail-view" class="card news-detail" hidden>
+      <div class="news-detail-actions">
+        <button id="news-back" class="btn secondary" type="button">← Quay lại danh sách</button>
+        <div class="button-row"><button id="news-edit" class="mini" type="button" hidden>Sửa bài</button><button id="news-delete" class="mini remove" type="button" hidden>Xóa bài</button></div>
+      </div>
+      <h1 id="news-detail-title"></h1>
+      <p id="news-detail-meta" class="news-meta"></p>
+      <figure id="news-detail-figure" hidden></figure>
+      <div id="news-detail-body" class="news-detail-body"></div>
+    </article>
+
+    <details id="news-admin" class="news-admin" hidden>
+      <summary><span>✎ Đăng bài / quản lý tin tức</span><span class="tag">GIÁO VIÊN</span></summary>
+      <form id="news-form" novalidate>
+        <h2 id="news-form-heading">Đăng bài mới</h2>
+        <div class="news-form-row">
+          <div class="field"><label for="news-title">Tiêu đề</label><input id="news-title" required maxlength="150" placeholder="Ví dụ: Lễ khai giảng năm học 2026–2027"></div>
+          <div class="field"><label for="news-category">Chuyên mục</label><select id="news-category"><option>Hoạt động nhà trường</option></select></div>
+          <div class="field"><label for="news-date">Ngày đăng</label><input id="news-date" type="date" required></div>
+        </div>
+        <div class="field"><label for="news-image">Ảnh minh họa (JPG / PNG / WebP — tự động nén cho nhẹ)</label>
+          <input id="news-image" type="file" accept="image/jpeg,image/png,image/webp">
+          <div id="news-image-preview-box" class="news-image-preview" hidden><img id="news-image-preview" alt="Xem trước ảnh minh họa"><button id="news-remove-image" class="mini remove" type="button" hidden>Bỏ ảnh</button></div>
+        </div>
+        <div class="field"><label for="news-content">Nội dung (văn bản; xuống dòng để tách đoạn)</label><textarea id="news-content" rows="10" required maxlength="20000" placeholder="Nhập nội dung bài viết…"></textarea></div>
+        <label class="check"><input id="news-rights" type="checkbox"> Tôi có quyền đăng nội dung và hình ảnh này, và đã có sự đồng ý phù hợp đối với hình ảnh học sinh.</label>
+        <div class="news-form-actions"><button id="news-submit" class="btn primary" type="submit">Đăng bài</button><button id="news-cancel-edit" class="btn secondary" type="button" hidden>Hủy sửa</button><span id="news-form-status" class="hint" role="status"></span></div>
+      </form>
+    </details>
+  </section>
 
   <section id="page-practice" class="page">
     <header class="heading"><h1>GIÁO DỤC - VĂN HOÁ - CÔNG NGHỆ</h1><p>Chọn bài múa mẫu từ thư viện chung và luyện tập theo từng động tác.</p></header>

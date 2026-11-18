@@ -7,6 +7,7 @@ import {alignVideoMusic,referenceTime,videoTime} from './audio-sync.mjs';
 import {suggestMotionOffset} from './motion-sync.mjs';
 import {measureTrackingTime} from './tracking-metrics.mjs';
 import {playbackTarget,playbackAdjustment} from './playback-sync.mjs';
+import {initNews} from './news.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -116,6 +117,8 @@ async function api(path,opts={}){
  let data=null;try{data=await r.json();}catch{data={error:`Máy chủ trả về HTTP ${r.status} không phải JSON.`};}
  if(!r.ok)throw Error(data?.error||`HTTP ${r.status}`);return data;
 }
+// Tin tức & hoạt động của nhà trường (chỉ giáo viên đã xác minh mới thấy khung đăng bài).
+const news=initNews({api,authHeaders,isAdmin:()=>!!adminKey,toast});
 // Tải theo phần 8 MiB để mỗi request đều dưới giới hạn Cloudflare Pages/Workers.
 // Mật khẩu quản trị chỉ ở request API; không bao giờ lưu trong URL hay localStorage.
 async function uploadR2InParts(file,info,onProgress=()=>{}){
@@ -159,12 +162,12 @@ $('admin-login').onclick=async()=>{
  $('admin-status').textContent='Đang xác minh…';
  try{
   const r=await api('/api/sessions',{headers:{'x-folkdance-admin-key':pass}});
-  adminKey=pass;history=r.sessions||[];$('admin-key').value='';
+  adminKey=pass;history=r.sessions||[];$('admin-key').value='';news.render();
   $('admin-status').textContent='Đã mở quyền quản trị cho phiên truy cập này.';
   $('admin-menu').open=false;renderHistory();toast('Đã xác minh quyền giáo viên.');
  }catch(e){adminKey='';$('admin-status').textContent=e.message;toast('Không thể xác minh: '+e.message,true);}
 };
-$('admin-logout').onclick=()=>{adminKey='';history=[];$('admin-status').textContent='Đã khóa quyền quản trị.';renderHistory();toast('Đã khóa quyền giáo viên.');};
+$('admin-logout').onclick=()=>{adminKey='';history=[];news.render();$('admin-status').textContent='Đã khóa quyền quản trị.';renderHistory();toast('Đã khóa quyền giáo viên.');};
 
 function videoURL(item){return '/api/videos/'+encodeURIComponent(item.id);}
 function options(){
@@ -890,7 +893,7 @@ $('history-export').onclick=()=>{
   ...history.map(x=>[x.date,x.title,x.sampleTitle,x.score,x.coverage,x.hasVideo?'Có':'Không'])];
  exportBlob('\uFEFF'+data.map(r=>r.map(csv).join(',')).join('\r\n'),'vudieudisan-lich-su.csv','text/csv;charset=utf-8');
 };
-loadLibrary();renderHistory();
+loadLibrary();renderHistory();news.load();
 
 
 // Video biểu diễn công khai trong trang Giới thiệu, lưu độc lập dưới intro/ trên R2.
