@@ -9,7 +9,7 @@
 .sidebar nav::-webkit-scrollbar{display:none}
 .nav{flex:0 0 auto;gap:8px;padding:12px 14px;font-size:14px}
 .nav span{width:auto}
-.nav.active{box-shadow:inset 0 -3px #ffc5da}
+.nav.active{box-shadow:none}
 .sidebar-end{display:none}
 .sidebar .admin-box{flex:0 0 auto;margin-left:6px}
 .sidebar .admin-box summary{white-space:nowrap}
