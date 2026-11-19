@@ -7,6 +7,7 @@ import {getFrame, scorePose} from './scoring.mjs';
 import {referenceTime} from './audio-sync.mjs';
 import {countReliable, LEG_JOINTS, CORE_JOINTS} from './pose-quality.mjs';
 import {measureTrackingTime} from './tracking-metrics.mjs';
+import {alignSequences,timingScore} from './dtw-align.mjs';
 
 const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
 const isVisible = (point) => point && Number.isFinite(point.x) && Number.isFinite(point.y)
@@ -96,14 +97,31 @@ export function analyseGroup(frames,referenceFrames,options={}){
   let missing=0,unclear=0,close=0,scoreCount=0,lowStreak=0,overLimit=0;
   let maxDetected=0,previousDetected=null,changed=0,referenceMissed=0,correctCountFrames=0,fullLegFrames=0,partialLowerFrames=0,partialScoringFrames=0,uncertainTrackFrames=0;
   const scores=[],synchronyScores=[],stabilityDeltas=[];let previousValidScore=null;
-  for(const frame of ordered){
+  // So khớp chuỗi bằng DTW (tuỳ chọn): mỗi khung học sinh được ghép với khung mẫu giống nhất trong ±2 giây
+  // quanh mốc nhạc, giữ đúng thứ tự động tác. Độ lệch thời gian được đo và báo riêng (độ khớp nhịp).
+  const useDtw=options.alignment==='dtw';
+  const refList=(Array.isArray(referenceFrames)?referenceFrames:[]).filter(f=>Number.isFinite(f?.t)).sort((a,b)=>a.t-b.t);
+  const refPosesOf=r=>r?.poses?.length?r.poses:(r?.pts?[r.pts]:[]);
+  let aligned=null;
+  if(useDtw&&refList.length&&expectedCount>0){
+    aligned=alignSequences(ordered.map(f=>referenceTime(f.t,options.sync)),refList.map(f=>f.t),(i,j)=>{
+      const f=ordered[i],raw=Array.isArray(f.poses)?f.poses:[];
+      if(raw.length!==expectedCount||f.trackingUncertain===true)return null;
+      const r=matchGroupPoses(refPosesOf(refList[j]),raw.slice(0,4)).filter(Boolean);
+      return r.length===expectedCount?r.reduce((n,x)=>n+x.score,0)/r.length:null;
+    },{bandSec:options.bandSec});
+  }
+  const strictScores=[],lags=[];let lagStreak=0,lagSign=0;
+  for(const [index,frame] of ordered.entries()){
     const t=frame.t, raw=Array.isArray(frame.poses)?frame.poses:[], poses=raw.slice(0,4);
     const detected=raw.length;
     if(detected>4)overLimit++;
     maxDetected=Math.max(maxDetected,detected);
     if(previousDetected!==null && detected!==previousDetected)changed++;
     previousDetected=detected;
-    const ref=getFrame(referenceFrames,referenceTime(t,options.sync));
+    const strictRef=getFrame(referenceFrames,referenceTime(t,options.sync));
+    const ref=aligned?(aligned.match[index]>=0?refList[aligned.match[index]]:null):strictRef;
+    const lagNow=aligned?aligned.lag[index]:null;
     const closeNow=tooClose(poses);
     if(closeNow)close++;
     // Chấm dựa trên các đặc trưng khớp đo được; không bắt mọi điểm ở chân đều phải rõ.
@@ -129,7 +147,18 @@ export function analyseGroup(frames,referenceFrames,options={}){
       synchronyScores.push(clamp(100-(Math.max(...memberScores)-Math.min(...memberScores))*1.5,0,100));
       if(previousValidScore!==null)stabilityDeltas.push(Math.abs(frameScore-previousValidScore));
       previousValidScore=frameScore;
+      if(aligned){
+        if(Number.isFinite(lagNow))lags.push(lagNow);
+        // Độ chính xác nếu KHÔNG bù nhịp (so đúng mốc thời gian) — để giáo viên đối chiếu.
+        const strict=(strictRef?matchGroupPoses(refPosesOf(strictRef),poses):[]).filter(Boolean);
+        if(strict.length===expectedCount)strictScores.push(strict.reduce((n,r)=>n+r.score,0)/strict.length);
+      }
     }
+    // Cảnh báo lệch nhịp khi ≥ 2 khung liên tiếp lệch từ 0,75 giây cùng chiều.
+    if(frameGood&&Number.isFinite(lagNow)&&Math.abs(lagNow)>=.75){
+      const sign=Math.sign(lagNow);lagStreak=sign===lagSign?lagStreak+1:1;lagSign=sign;
+      if(lagStreak>=2)eventFrames.push({t,code:'timing',label:sign>0?'Chậm nhịp so với mẫu':'Nhanh nhịp so với mẫu'});
+    }else{lagStreak=0;lagSign=0;}
     if(!referencePoses.length){referenceMissed++;eventFrames.push({t,code:'reference',label:'Thiếu khung mẫu đối chiếu'});}
     else if(!countOk){
       missing++;
@@ -144,7 +173,8 @@ export function analyseGroup(frames,referenceFrames,options={}){
        eventFrames.push({t,code:'pose',label:`Động tác cần luyện lại: ${part}`});
       }
     }else lowStreak=0;
-    observations.push({t,detected,usable:usable.length,frameScore,close:closeNow,used:frameGood,legsGood});
+    observations.push({t,detected,usable:usable.length,frameScore,close:closeNow,used:frameGood,legsGood,
+      lag:frameGood&&Number.isFinite(lagNow)?lagNow:null,refT:ref&&Number.isFinite(ref.t)?ref.t:null});
   }
   // Events can overlap; group by event category then by time before display.
   const events=[...new Set(eventFrames.map(e=>e.code))].flatMap(code=>mergeEvents(eventFrames.filter(e=>e.code===code),sampleStep))
@@ -165,7 +195,13 @@ export function analyseGroup(frames,referenceFrames,options={}){
     stabilityDeltas.reduce((a,b)=>a+b,0)/stabilityDeltas.length*2:0),0,100));
   const synchrony=accuracy===null?null:round(synchronyScores.reduce((a,b)=>a+b,0)/synchronyScores.length);
   const hasVerifiedTime=options.sync?.mode!=='unverified';
-  const score=scoreCount>=4&&coverage>=60&&hasVerifiedTime?round(accuracy*.4+stability*.3+synchrony*.3):null;
+  const timing=accuracy===null||!aligned?null:timingScore(lags);
+  const meanLagSec=lags.length?Math.round(lags.reduce((a,b)=>a+b,0)/lags.length*100)/100:null;
+  const meanAbsLagSec=lags.length?Math.round(lags.reduce((a,b)=>a+Math.abs(b),0)/lags.length*100)/100:null;
+  const strictAccuracy=strictScores.length>=4?round(strictScores.reduce((a,b)=>a+b,0)/strictScores.length):null;
+  // Có DTW: tách "đúng động tác" (accuracy) và "đúng nhịp" (timing) thành hai thành phần riêng.
+  const blended=timing!==null?accuracy*.35+timing*.15+stability*.25+synchrony*.25:accuracy*.4+stability*.3+synchrony*.3;
+  const score=scoreCount>=4&&coverage>=60&&hasVerifiedTime?round(blended):null;
   const riskPct=ordered.length?round(close/ordered.length*100):0;
   const reliability=coverage<60?'Không đủ dữ liệu':!requested?'Cần xác nhận số người':
     lowerBodyCoverage<60?'Thiếu dữ liệu chân':coverage<85||riskPct>12?'Cần giáo viên kiểm tra':'Quan sát tương đối ổn định';
@@ -178,8 +214,9 @@ export function analyseGroup(frames,referenceFrames,options={}){
     group:{expectedCount,inferred:!requested,maxDetected,totalFrames:ordered.length,validFrames:scoreCount,
       coverage,detectionCoverage,...trackingTime,referenceCoverage,lowerBodyCoverage,partialLowerFrames,partialScoringFrames,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
       refMissingFrames:referenceMissed,changedCountFrames:changed,uncertainTrackFrames,reliability,
-      score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
-    events,notes:[
+      score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,
+      alignment:aligned?'dtw':'time',timing:score===null?null:timing,meanLagSec,meanAbsLagSec,strictAccuracy:score===null?null:strictAccuracy,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
+    events,timeline:observations.map(o=>({t:o.t,score:o.frameScore,lag:o.lag,refT:o.refT})),notes:[
       'AI so sánh tập hợp tư thế tại mỗi thời điểm; không gán mã hay theo dõi danh tính học sinh.',
       'Khung xương gần nhau hoặc số người phát hiện biến động chỉ là dấu hiệu RỦI RO, không chứng minh đã đổi ID.',
       'Không áp dụng điểm phạt cho khung thiếu người/khớp. Điểm số chỉ tính trên các khung đủ dữ liệu.',
@@ -189,7 +226,8 @@ export function analyseGroup(frames,referenceFrames,options={}){
       'Khung đủ số người, khung có mẫu và khung có khớp chân đủ tin cậy được đo riêng. Điểm từ khung thiếu chân chỉ đánh giá phần cơ thể còn thấy rõ.',
       'Đường xám nét đứt trong video chỉ là ước lượng hình ảnh: KHÔNG được đưa vào phép chấm.',
       'Bản tách người trên trình duyệt lọc người theo hộp phát hiện và tính liên tục: không bảo đảm chọn đúng người khi sân khấu có hình người trong phông nền.',
-      'Độ ổn định và độ đồng đều chỉ là chỉ số ước lượng từ điểm tư thế, không trực tiếp đo nhịp âm nhạc.'
+      'Độ ổn định và độ đồng đều chỉ là chỉ số ước lượng từ điểm tư thế, không trực tiếp đo nhịp âm nhạc.',
+      ...(aligned?['So khớp chuỗi động tác (DTW) trong ±2 giây quanh mốc nhạc: độ chính xác đo động tác sau khi bù lệch nhịp; độ khớp nhịp đo riêng độ lệch thời gian so với mẫu. Lệch quá 2 giây nằm ngoài phạm vi bù và bị tính là lệch nhịp nặng.']:[])
     ]
   };
 }

@@ -1,4 +1,5 @@
 // Chỉ xếp loại theo điểm số đã tính; KHÔNG kết luận khi hệ thống thiếu dữ liệu.
+import {lagText} from './score-timeline.mjs';
 export const TIERS=Object.freeze([
  {min:85,label:'Xuất sắc',desc:'Tư thế, độ ổn định và mức đồng đều được đánh giá tốt trên những đoạn đủ dữ liệu.'},
  {min:75,label:'Tốt',desc:'Bài múa có nhiều điểm thực hiện tốt, vẫn có các chi tiết cần điều chỉnh.'},
@@ -29,10 +30,14 @@ export function detailedFeedback(report){
   {title:`Nhận xét tổng hợp — ${grade.label} (${fmt(g.score)}/100)`,text:`Nhóm được xếp mức ${grade.label.toLowerCase()} theo thang điểm tham khảo. ${grade.desc} ${coverage===null?'Chưa có tỷ lệ khung hình hợp lệ.':`AI chỉ đánh giá trên ${fmt(coverage)}% số khung hình đã lấy mẫu; kết quả không đại diện cho các đoạn thiếu dữ liệu.`}`},
   {title:'Độ chính xác tư thế',text:metricStatement('Độ chính xác',g.accuracy)},
   {title:'Độ ổn định chuyển động',text:metricStatement('Độ ổn định tham khảo',g.stability)},
-  {title:'Mức độ đồng đều của nhóm',text:metricStatement('Độ đồng đều giữa các tư thế',g.synchrony)}
+  {title:'Mức độ đồng đều của nhóm',text:metricStatement('Độ đồng đều giữa các tư thế',g.synchrony)},
+  ...(valid(g.timing)?[{title:'Độ khớp nhịp với video mẫu',text:metricStatement('Độ khớp nhịp',g.timing)+
+   (Number.isFinite(g.meanLagSec)?` Trung bình nhóm ${lagText(g.meanLagSec)} so với mẫu.`:'')+
+   (valid(g.strictAccuracy)&&valid(g.accuracy)&&g.accuracy-g.strictAccuracy>=5?` Nếu so đúng từng mốc thời gian (không bù nhịp), độ chính xác chỉ còn ${fmt(g.strictAccuracy)}/100: động tác phần lớn đúng nhưng thời điểm thực hiện còn lệch.`:'')}]:[])
  ];
  const metrics=[['độ chính xác tư thế',g.accuracy,'Đối chiếu độ cao tay, hướng vai, độ gập gối ở các mốc được đánh dấu; tập riêng đoạn lệch trước khi luyện cả bài.'],
   ['độ ổn định chuyển động',g.stability,'Luyện từng tổ hợp 4–8 nhịp ở tốc độ chậm, giữ tư thế kết thúc ổn định rồi ghép nối chuyển động.'],
+  ['độ khớp nhịp với video mẫu',g.timing,'Tập cùng nhạc ở tốc độ chậm (khoảng 0,75×) rồi tăng dần; đếm nhịp to và chú ý thời điểm BẮT ĐẦU mỗi động tác theo mẫu.'],
   ['độ đồng đều giữa các thành viên',g.synchrony,'Cho nhóm tập cùng một đoạn ngắn, quan sát thời điểm nâng/hạ tay và chuyển trọng tâm; sau đó tăng tốc độ dần.']].filter(x=>valid(x[1]));
  if(metrics.length){const weakest=metrics.sort((a,b)=>a[1]-b[1])[0];sections.push({title:'Ưu tiên cải thiện trong buổi tập tiếp theo',text:`Chỉ số thấp nhất hiện là ${weakest[0]} (${fmt(weakest[1])}/100). ${weakest[2]}`});}
  if(coverage!==null&&coverage<85)sections.push({title:'Độ tin cậy của báo cáo',text:`Độ bao phủ chỉ ${fmt(coverage)}%. Cần xem lại các đoạn bị che khuất/mất khớp và kiểm tra thời lượng tương ứng của hai video. Không được coi những đoạn thiếu dữ liệu là động tác sai.`});

@@ -13,6 +13,8 @@ FolkDance là ứng dụng web hỗ trợ học múa dân gian Việt Nam, so s�
 - Chuyên gia AI tư vấn: nhận xét và lời khuyên **sinh theo quy tắc từ kết quả tư thế**, không sử dụng API mô hình ngôn ngữ trả phí; không giả danh chuyên gia người thật.
 - **Lịch sử buổi tập trực tuyến**: giáo viên chủ động lưu video + JSON khung xương/báo cáo vào R2; xem lại và xóa bằng mật khẩu.
 - CSV, JSON, in/lưu PDF bằng chức năng in của trình duyệt.
+- **So khớp chuỗi động tác (DTW)** trong ±2 giây quanh mốc nhạc: học sinh làm đúng động tác nhưng chậm/nhanh nhịp không bị trừ oan ở *độ chính xác*; độ lệch thời gian được đo riêng thành *độ khớp nhịp* (kèm "chậm/nhanh X giây" và cảnh báo đoạn lệch nhịp). Điểm chung nhóm = chính xác 35% + nhịp 15% + ổn định 25% + đồng đều 25% (báo cáo cũ không có DTW giữ công thức 40/30/30). Báo cáo vẫn hiện "chính xác nếu không bù nhịp" để giáo viên đối chiếu.
+- **Biểu đồ điểm theo thời gian** trong báo cáo: đường điểm, ngưỡng 70, dải màu đánh dấu đoạn lệch nhịp/động tác; rê chuột xem giây–điểm–độ lệch, bấm để tua video học sinh và video mẫu.
 - **So sánh nhóm với video mẫu linh hoạt**: chọn riêng số người trong video mẫu (mặc định 1) và số học sinh; khi mẫu có nhiều người, chọn "Cả nhóm theo một người mẫu dẫn" (người bên trái / giữa / phải / to nhất, bám theo mã tracking suốt video) hoặc "Theo đội hình"; tùy chọn "Đối xứng gương" khi học sinh tập kiểu soi gương.
 - **Tin tức & hoạt động của nhà trường**: ai cũng xem được; **chỉ giáo viên (mật khẩu quản trị) đăng, sửa, xóa bài** và tải ảnh minh họa. Nội dung là văn bản thuần (không HTML); ảnh JPG/PNG/WebP được nén ở trình duyệt và máy chủ kiểm tra lại bằng chữ ký tệp. Mỗi bài có thể đính kèm tối đa 4 video: tệp MP4/WebM (≤ 300 MB, tải lên R2 theo từng phần 8 MB) hoặc liên kết YouTube/Vimeo.
 
@@ -26,6 +28,8 @@ public/
   scoring.mjs              So sánh góc khớp
   group-analysis.mjs       Phân tích nhóm không định danh
   reference-select.mjs     Chọn người mẫu dẫn, đối xứng gương cho video mẫu
+  dtw-align.mjs            So khớp chuỗi động tác (DTW) và điểm khớp nhịp
+  score-timeline.mjs       Biểu đồ điểm theo thời gian (SVG)
   news.mjs / news.css      Trang Tin tức & hoạt động
   assets/folkdance-stage.webp
 functions/

@@ -9,6 +9,7 @@ import {measureTrackingTime} from './tracking-metrics.mjs';
 import {playbackTarget,playbackAdjustment} from './playback-sync.mjs';
 import {initNews} from './news.mjs';
 import {prepareReference,describeComparison} from './reference-select.mjs';
+import {renderScoreTimeline,lagText} from './score-timeline.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -57,7 +58,8 @@ syncTools.innerHTML=`<div class="sync-status" id="sync-status" role="status">Đa
 reportActions?.before(syncTools);
 const compactCss=document.createElement('style');compactCss.textContent=`
 #tracking-info.tracking-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.score-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.score-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:890px){.score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .sync-tools[hidden]{display:none!important}
 .sync-tools{margin-top:14px;border:1px solid #f0dce6;border-radius:12px;background:#fff9fc;padding:12px 14px}
 .sync-status{font-weight:600;color:#713653;font-size:13px;line-height:1.6}
@@ -498,6 +500,7 @@ function stopPractice(){if(!practice)return;
  const report={reportId:uuid(),title:'Luyện tập camera · '+p.sampleTitle,sampleTitle:p.sampleTitle,
   sampleId:p.sampleId,kind:'Luyện tập camera',date:freshTime(),group,flags:stats.flags,
   events:stats.flags.map(f=>({start:f.t,time:f.t.toFixed(1)+' giây',code:'pose',label:'Tư thế tương đồng dưới ngưỡng'})),
+  timeline:p.records.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.score)).map(r=>({t:Number(r.t.toFixed(2)),score:r.score})),
   frames:compactFrames(p.frames),referenceFrames:compactRefs(p.referenceFrames),videoExt:null};
  report.advice=makeAdvice(report);
  setReport(report,null);markStatus(valid<4?'Chưa đủ dữ liệu':'Đã luyện tập xong',1);
@@ -507,11 +510,20 @@ function stopPractice(){if(!practice)return;
 $('practice-stop').onclick=stopPractice;
 $('reference-video').addEventListener('ended',stopPractice);
 
+// Khung mẫu tương ứng với thời điểm t của video học sinh: theo đường khớp DTW nếu có, ngược lại theo mốc nhạc.
+function referenceFor(report,t){
+ const tl=report.timeline;
+ if(report.group?.alignment==='dtw'&&Array.isArray(tl)&&tl.length){
+  let best=null;for(const p of tl)if(!best||Math.abs(p.t-t)<Math.abs(best.t-t))best=p;
+  if(best&&Math.abs(best.t-t)<=.85&&Number.isFinite(best.refT))return getFrame(report.referenceFrames||[],best.refT);
+ }
+ return getFrame(report.referenceFrames||[],referenceTime(t,report.sync));
+}
 function makeAdvice(report){
  const g=report.group||{},frames=report.frames||[],refs=report.referenceFrames||[],areas=new Map();
  let badTime=null;
  for(const f of frames){
-  const ref=getFrame(refs,referenceTime(f.t,report.sync));if(!ref?.pts||!f.poses?.length||g.expectedCount>0&&f.poses.length!==g.expectedCount)continue;
+  const ref=refs.length?referenceFor(report,f.t):null;if(!ref?.pts||!f.poses?.length||g.expectedCount>0&&f.poses.length!==g.expectedCount)continue;
   const matches=matchGroupPoses(ref.poses?.length?ref.poses:[ref.pts],f.poses);
   for(let k=0;k<f.poses.length;k++){const pose=f.poses[k];if(visibilityRatio(pose)<.50)continue;
    const result=matches[k];if(!result)continue;
@@ -620,7 +632,7 @@ $('group-form').addEventListener('submit',async event=>{
    if(suggestion?.confident)sync={...sync,suggestedOffsetSec:suggestion.offsetSec,
     details:sync.details+' Có gợi ý thời gian từ chuyển động (cần xác nhận).'};
   }
-  const summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount,sync,analyzedDurationSec,sourceVideoDurationSec});
+  const summary=analyseGroup(frames,refs,{threshold:REVIEW_THRESHOLD,expectedCount,sync,analyzedDurationSec,sourceVideoDurationSec,alignment:'dtw'});
   if(!summary.group.totalFrames||!summary.group.maxDetected)throw Error('AI chưa nhận diện được tư thế nào trong video.');
   const sample=library.find(x=>x.id===sampleId);
   const report={reportId:uuid(),title:groupName,sampleTitle:sample?.title||'',sampleId,kind:'Phân tích nhóm',date:freshTime(),
@@ -629,7 +641,7 @@ $('group-form').addEventListener('submit',async event=>{
     rawExtraFrames:frames.filter(f=>(f.rawDetectedCount??f.poses.length)>expectedCount).length,
     discardedFrames:frames.filter(f=>(f.discardedBoxes||0)>0).length,
     ambiguousTrackFrames:frames.filter(f=>(f.ambiguousMatches||0)>0).length},
-   flags:summary.flags,events:summary.events,sync,selfTest:identicalTest,
+   flags:summary.flags,events:summary.events,timeline:summary.timeline,sync,selfTest:identicalTest,
    frames:compactFrames(frames),referenceFrames:compactRefs(refs),videoExt:null};
   report.advice=makeAdvice(report);pendingVideo=file;setReport(report,file);progress.textContent='Đã phân tích xong. Xem Báo cáo kết quả.';
   showPage('report');showReportTab('current');toast('Đã có kết quả phân tích nhóm.');
@@ -643,7 +655,7 @@ $('group-form').addEventListener('submit',async event=>{
 function cellDisplay(v){return v===null||v===undefined?'—':String(v);}
 function addMetric(container,label,value){const box=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong');
  small.textContent=label;strong.textContent=cellDisplay(value);box.append(small,strong);container.append(box);}
-function movementEvents(report){return report.kind==='Phân tích nhóm'&&report.sync?.mode==='unverified'?[]:(report.events||[]).filter(event=>event.code==='pose');}
+function movementEvents(report){return report.kind==='Phân tích nhóm'&&report.sync?.mode==='unverified'?[]:(report.events||[]).filter(event=>event.code==='pose'||event.code==='timing');}
 function renderSyncStatus(report){
  const tools=$('sync-tools');if(!tools)return;
  const isGroup=report.kind==='Phân tích nhóm';tools.hidden=!isGroup;
@@ -664,6 +676,7 @@ function refreshReportSummary(report){
  $('metric-accuracy').textContent=cellDisplay(g.accuracy);
  $('metric-stability').textContent=cellDisplay(g.stability);
  $('metric-synchrony').textContent=cellDisplay(g.synchrony);
+ if($('metric-timing'))$('metric-timing').textContent=cellDisplay(g.timing);
  tracking.replaceChildren();
  addMetric(tracking,'Khung đủ dữ liệu',`${g.validFrames??0}/${g.totalFrames??0}`);
  // Không hiển thị detectionCoverage cũ dưới tên “Tỷ lệ tracking”:
@@ -671,6 +684,12 @@ function refreshReportSummary(report){
  const trackingValue=Number.isFinite(g.trackingCoveragePct)?`${g.trackingCoveragePct}%`:'—';
  addMetric(tracking,'Tỷ lệ tracking',trackingValue);
  if(g.compareMode)addMetric(tracking,'So sánh với mẫu',describeComparison(g));
+ if(g.alignment==='dtw'){
+  addMetric(tracking,'Lệch nhịp trung bình',Number.isFinite(g.meanLagSec)?lagText(g.meanLagSec):'—');
+  addMetric(tracking,'Chính xác nếu không bù nhịp',g.strictAccuracy);
+ }
+ renderScoreTimeline($('score-timeline'),{timeline:report.timeline,events:report.kind==='Phân tích nhóm'&&report.sync?.mode==='unverified'?[]:report.events,
+  threshold:REVIEW_THRESHOLD,onSeek:seekReviewTo});
  const trackingCard=tracking.lastElementChild;
  if(g.fullVideoAnalyzed===false&&trackingCard?.firstElementChild)
   trackingCard.firstElementChild.textContent='Tỷ lệ tracking (đoạn đã phân tích)';
@@ -687,6 +706,11 @@ function updateReviewSyncButton(){
  const btn=$('review-sync');if(btn)btn.textContent=reviewPlaybackLinked?'Tắt đồng bộ phát lại':'Bật đồng bộ phát lại';
 }
 function setReport(report,file){latestReport=report;
+ // Báo cáo cũ (chưa có dữ liệu biểu đồ): dựng lại từ khung xương đã lưu, chỉ để hiển thị.
+ if(!Array.isArray(report.timeline)&&report.kind==='Phân tích nhóm'&&Array.isArray(report.frames)&&Array.isArray(report.referenceFrames)){
+  try{report.timeline=analyseGroup(report.frames,report.referenceFrames,{expectedCount:report.group?.expectedCount,threshold:REVIEW_THRESHOLD,
+   sync:report.sync,alignment:report.group?.alignment==='dtw'?'dtw':'time'}).timeline;}catch{report.timeline=[];}
+ }
  reviewPlaybackLinked=report.kind==='Phân tích nhóm'&&['auto','manual'].includes(report.sync?.mode);
  updateReviewSyncButton();
  if(file)pendingVideo=file;
@@ -708,9 +732,9 @@ $('sync-apply').onclick=()=>{
  const previous=report.group||{};
  const summary=analyseGroup(report.frames,report.referenceFrames,{expectedCount:previous.expectedCount,
   threshold:REVIEW_THRESHOLD,sync,analyzedDurationSec:previous.analyzedDurationSec,
-  sourceVideoDurationSec:previous.sourceVideoDurationSec});
+  sourceVideoDurationSec:previous.sourceVideoDurationSec,alignment:'dtw'});
  report.group={...previous,...summary.group};
- report.events=summary.events;report.flags=summary.flags;report.sync=sync;
+ report.events=summary.events;report.timeline=summary.timeline;report.flags=summary.flags;report.sync=sync;
  report.advice=makeAdvice(report);
  reviewPlaybackLinked=true;updateReviewSyncButton();
  refreshReportSummary(report);
@@ -746,6 +770,11 @@ function renderAdvice(report){const root=$('advice-items');root.replaceChildren(
   const emoji=document.createElement('span');emoji.className='emoji';emoji.textContent='✦';
   const details=document.createElement('div'),title=document.createElement('strong'),p=document.createElement('p');
   title.textContent=item.title;p.textContent=item.text;details.append(title,p);box.append(emoji,details);root.append(box);}
+}
+function seekReviewTo(t){
+ const v=$('review-video');if(!v.src)return toast('Cần tải video buổi tập để tua tới thời điểm này.',true);
+ v.currentTime=Math.max(0,Number(t)||0);v.pause();
+ if(latestReport)$('review-reference').currentTime=Math.max(0,referenceTime(Number(t)||0,latestReport.sync));
 }
 function renderEvents(report){const root=$('review-events');root.replaceChildren();
  const events=movementEvents(report).slice(0,70);
@@ -792,7 +821,7 @@ function reviewLoop(){requestAnimationFrame(reviewLoop);
  const report=latestReport,v=$('review-video');if(!report||!showSkeleton||!v.videoWidth||!v.src)return;
  const ready=prepCanvas($('review-canvas'));if(!ready)return;
  const frame=nearestFrame(report.frames,v.currentTime);if(!frame)return;
- const reference=getFrame(report.referenceFrames,referenceTime(v.currentTime,report.sync));const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
+ const reference=referenceFor(report,v.currentTime);const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
  const g=report.group||{},countOk=g.expectedCount&&frame.poses.length===g.expectedCount;
  const matches=matchGroupPoses(reference?.poses?.length?reference.poses:(reference?.pts?[reference.pts]:[]),frame.poses);
  for(let k=0;k<frame.poses.length;k++){

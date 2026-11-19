@@ -43,3 +43,11 @@
 [ ] Chọn "Theo đội hình" khi mẫu ít người hơn học sinh thì bị chặn kèm hướng dẫn.
 [ ] Học sinh tập soi gương: bật "Đối xứng gương" thì điểm không bị trừ vì đổi tay trái/phải.
 [ ] Phông nền có hình người: với "Số người trong video mẫu = 1", AI không bắt thêm hình người trên phông.
+
+## Biểu đồ điểm & so khớp nhịp (DTW)
+
+[ ] Báo cáo nhóm có ô "Độ khớp nhịp", dòng "Lệch nhịp trung bình" và "Chính xác nếu không bù nhịp".
+[ ] Biểu đồ điểm hiện đúng; rê chuột thấy giây · điểm · độ lệch; bấm vào biểu đồ thì video học sinh và video mẫu tua tới đúng chỗ.
+[ ] Cho học sinh cố ý múa chậm hơn mẫu khoảng 1 giây: độ chính xác vẫn cao, độ khớp nhịp giảm, có cảnh báo "Chậm nhịp so với mẫu".
+[ ] Mở báo cáo cũ đã lưu trước khi có tính năng này: vẫn hiện biểu đồ, không lỗi.
+[ ] Biểu đồ đọc rõ trên điện thoại, không tràn ngang.
