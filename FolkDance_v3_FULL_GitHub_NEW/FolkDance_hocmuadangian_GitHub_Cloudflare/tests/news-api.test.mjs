@@ -337,4 +337,9 @@ test('Chỉ giáo viên được dọn video mồ côi; tải video lên R2 dùn
   assert.equal(made.status, 201);
   assert.match(createdKey, /^news\/videos\/[0-9a-f-]{36}\.mp4$/);
   assert.equal((await uploadsApi({env: e, request: up({action: 'create', kind: 'news', type: 'video/x-msvideo', size: 1000})})).status, 415);
+  const MB = 1024 * 1024;
+  assert.equal((await uploadsApi({env: e, request: up({action: 'create', kind: 'news', type: 'video/mp4', size: 300 * MB})})).status, 201);
+  assert.equal((await uploadsApi({env: e, request: up({action: 'create', kind: 'news', type: 'video/mp4', size: 300 * MB + 1})})).status, 413);
+  // Video mẫu của thư viện vẫn giữ giới hạn 500 MB
+  assert.equal((await uploadsApi({env: e, request: up({action: 'create', kind: 'sample', title: 'Mẫu', type: 'video/mp4', size: 400 * MB})})).status, 201);
 });

@@ -1,6 +1,6 @@
 import {apiJson, checkAdmin, requireBucket, sameOrigin, MEDIA_TYPES, PREFIX} from '../../../src/video-api.mjs';
 import {validId, videoKey} from '../../../src/session-api.mjs';
-import {VIDEO_PREFIX} from '../../../src/news-api.mjs';
+import {VIDEO_PREFIX, VIDEO_MAX_BYTES} from '../../../src/news-api.mjs';
 
 const MAX_BYTES=500*1024*1024;
 const PART_BYTES=8*1024*1024;
@@ -30,6 +30,7 @@ export async function onRequestPost({request,env}){
     key=PREFIX+crypto.randomUUID()+'.'+ext;
     opts.customMetadata={title,description};
    }else if(data.kind==='news'){
+    if(size>VIDEO_MAX_BYTES)return apiJson({error:'Mỗi video đính kèm bài tin tức không được vượt 300 MB.'},413);
     key=VIDEO_PREFIX+crypto.randomUUID()+'.'+ext;
    }else if(data.kind==='session'){
     if(!validId(data.reportId))return apiJson({error:'Mã buổi tập không hợp lệ.'},400);
@@ -42,6 +43,7 @@ export async function onRequestPost({request,env}){
   if(data.action==='complete'){
    const {key,uploadId,size,parts}=data;
    if(!validKey(key)||!validUploadId(uploadId)||!validSize(size)||!validParts(parts))return apiJson({error:'Thông tin hoàn tất tải lên không hợp lệ.'},400);
+   if(key.startsWith(VIDEO_PREFIX)&&size>VIDEO_MAX_BYTES)return apiJson({error:'Mỗi video đính kèm bài tin tức không được vượt 300 MB.'},413);
    // Validate expected part count before finalizing the object.
    if(parts.length!==Math.ceil(size/PART_BYTES))return apiJson({error:'Thiếu phần video hoặc dung lượng chưa khớp.'},400);
    const handle=env.VIDEO_BUCKET.resumeMultipartUpload(key,uploadId);

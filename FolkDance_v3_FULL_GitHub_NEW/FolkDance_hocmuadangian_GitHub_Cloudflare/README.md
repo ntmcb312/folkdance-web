@@ -13,7 +13,7 @@ FolkDance là ứng dụng web hỗ trợ học múa dân gian Việt Nam, so s�
 - Chuyên gia AI tư vấn: nhận xét và lời khuyên **sinh theo quy tắc từ kết quả tư thế**, không sử dụng API mô hình ngôn ngữ trả phí; không giả danh chuyên gia người thật.
 - **Lịch sử buổi tập trực tuyến**: giáo viên chủ động lưu video + JSON khung xương/báo cáo vào R2; xem lại và xóa bằng mật khẩu.
 - CSV, JSON, in/lưu PDF bằng chức năng in của trình duyệt.
-- **Tin tức & hoạt động của nhà trường**: ai cũng xem được; **chỉ giáo viên (mật khẩu quản trị) đăng, sửa, xóa bài** và tải ảnh minh họa. Nội dung là văn bản thuần (không HTML); ảnh JPG/PNG/WebP được nén ở trình duyệt và máy chủ kiểm tra lại bằng chữ ký tệp. Mỗi bài có thể đính kèm tối đa 4 video: tệp MP4/WebM (≤ 500 MB, tải lên R2 theo từng phần 8 MB) hoặc liên kết YouTube/Vimeo.
+- **Tin tức & hoạt động của nhà trường**: ai cũng xem được; **chỉ giáo viên (mật khẩu quản trị) đăng, sửa, xóa bài** và tải ảnh minh họa. Nội dung là văn bản thuần (không HTML); ảnh JPG/PNG/WebP được nén ở trình duyệt và máy chủ kiểm tra lại bằng chữ ký tệp. Mỗi bài có thể đính kèm tối đa 4 video: tệp MP4/WebM (≤ 300 MB, tải lên R2 theo từng phần 8 MB) hoặc liên kết YouTube/Vimeo.
 
 ## Cấu trúc
 

@@ -8,6 +8,7 @@ export const POST_PREFIX = 'news/posts/';
 export const IMAGE_PREFIX = 'news/images/';
 export const VIDEO_PREFIX = 'news/videos/';
 export const MAX_VIDEOS = 4;
+export const VIDEO_MAX_BYTES = 300 * 1024 * 1024;   // mỗi video đính kèm tối đa 300 MB
 export const CATEGORIES = ['Hoạt động nhà trường', 'Tin tức', 'Hoạt động văn nghệ', 'Thành tích'];
 export const DEFAULT_CATEGORY = CATEGORIES[0];
 export const TITLE_MAX = 150;

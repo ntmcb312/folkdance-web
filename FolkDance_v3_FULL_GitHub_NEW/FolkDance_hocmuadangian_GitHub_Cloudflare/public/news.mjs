@@ -8,7 +8,7 @@ const VIDEO_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const EMBED_RE = /^https:\/\/(?:www\.youtube-nocookie\.com\/embed\/[\w-]{11}|player\.vimeo\.com\/video\/\d+)$/;
 const VIDEO_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtu.be', 'vimeo.com', 'www.vimeo.com', 'player.vimeo.com'];
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
-const VIDEO_LIMIT = 500 * 1024 * 1024;        // trùng giới hạn tải video của máy chủ
+const VIDEO_LIMIT = 300 * 1024 * 1024;        // trùng giới hạn video đính kèm của máy chủ
 const MAX_VIDEOS = 4;
 const IMAGE_UPLOAD_LIMIT = 5 * 1024 * 1024;   // trùng giới hạn của máy chủ
 const IMAGE_INPUT_LIMIT = 30 * 1024 * 1024;   // ảnh gốc từ điện thoại có thể lớn; sẽ được nén lại
@@ -358,7 +358,7 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
     if (!file) return;
     if (!uploadVideo) return toast('Chưa bật tải video lên.', true);
     if (!VIDEO_TYPES.includes(file.type)) return toast('Chỉ nhận video MP4 hoặc WebM.', true);
-    if (file.size < 1 || file.size > VIDEO_LIMIT) return toast('Mỗi video tối đa 500 MB.', true);
+    if (file.size < 1 || file.size > VIDEO_LIMIT) return toast('Mỗi video tối đa 300 MB.', true);
     addVideoDraft({kind: 'pending', file});
   });
   $('news-video-add-link').addEventListener('click', () => {
