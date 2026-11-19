@@ -35,3 +35,11 @@
 [ ] Dán liên kết không phải YouTube/Vimeo hoặc thêm quá 4 video thì bị từ chối.
 [ ] Sửa bài, bỏ video đã tải lên: tệp biến mất khỏi R2; xóa bài cũng xóa mọi video kèm theo.
 [ ] Video tua được (kéo thanh thời gian) và chạy trên điện thoại.
+
+## So sánh nhóm với video mẫu
+
+[ ] Video mẫu 1 người, nhóm 3–4 học sinh: chọn "Số người trong video mẫu = 1"; báo cáo có điểm và dòng "So sánh với mẫu: Theo một người mẫu".
+[ ] Video mẫu 2–3 người, học sinh đều theo một người: chọn "Cả nhóm theo một người mẫu dẫn" + đúng vị trí người dẫn; xem lại khung xương để chắc AI bám đúng người dẫn.
+[ ] Chọn "Theo đội hình" khi mẫu ít người hơn học sinh thì bị chặn kèm hướng dẫn.
+[ ] Học sinh tập soi gương: bật "Đối xứng gương" thì điểm không bị trừ vì đổi tay trái/phải.
+[ ] Phông nền có hình người: với "Số người trong video mẫu = 1", AI không bắt thêm hình người trên phông.

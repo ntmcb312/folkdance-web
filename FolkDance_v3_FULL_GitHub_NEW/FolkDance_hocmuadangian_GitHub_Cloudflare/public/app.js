@@ -8,6 +8,7 @@ import {suggestMotionOffset} from './motion-sync.mjs';
 import {measureTrackingTime} from './tracking-metrics.mjs';
 import {playbackTarget,playbackAdjustment} from './playback-sync.mjs';
 import {initNews} from './news.mjs';
+import {prepareReference,describeComparison} from './reference-select.mjs';
 
 const $=id=>document.getElementById(id);
 // Nhận diện chất lượng cao cho video nhóm; Lite vẫn dùng cho camera yếu/cần tốc độ.
@@ -347,7 +348,8 @@ async function referenceFrames(id,maxSeconds,cb,model='lite',engine=null,expecte
  try{
   if(engine)engine.reset();else await freshPoseForVideo(model);
   const frames=await readFrames(v,maxSeconds,2,cb,engine,expectedPeople);
-  const valid=frames.filter(x=>x.poses?.[0]).map(x=>({t:x.t,pts:x.poses[0],poses:x.poses.slice(0,4)}));
+  const valid=frames.filter(x=>x.poses?.[0]).map(x=>({t:x.t,pts:x.poses[0],poses:x.poses.slice(0,4),
+   ...(Array.isArray(x.trackIds)?{trackIds:x.trackIds.slice(0,4)}:{})}));
   if(valid.length<4)throw Error('Không nhận diện đủ tư thế người mẫu. Video mẫu cần rõ toàn thân.');
   referenceFrameCache.set(cacheKey,valid);return valid;
  }finally{busy=false;updatePracticeButton();v.removeAttribute('src');v.load();URL.revokeObjectURL(url);}
@@ -543,6 +545,9 @@ function makeAdvice(report){
  if(g.referenceCoverage!==undefined&&g.referenceCoverage<95){
   advice.push({title:'Kiểm tra thời lượng video mẫu',text:`Chỉ ${g.referenceCoverage}% khung video test có mốc video mẫu tương ứng. Hãy chọn hai đoạn có cùng động tác và thời gian bắt đầu để đánh giá chính xác hơn.`});
  }
+ if(g.compareMode==='leader'&&g.leaderReacquired>0){
+  advice.push({title:'Người mẫu dẫn từng bị mất dấu',text:`Trong video mẫu, người dẫn bị mất dấu ${g.leaderReacquired} lần và AI đã chọn lại theo vị trí (${describeComparison(g)}). Nên xem lại đoạn đó để chắc AI vẫn bám đúng người dẫn.`});
+ }
  if(g.mode==='hybrid'&&g.discardedFrames>0){
   advice.push({title:'AI đã lọc đối tượng phát hiện thừa',text:`Ở ${g.discardedFrames} khung, bộ phát hiện đã chọn các khung người biểu diễn có tính liên tục cao hơn. Việc lọc KHÔNG bảo đảm đúng người trong mọi cảnh; hãy kiểm tra lại khung xương ở những đoạn có phông nền chứa hình người.`});
  }
@@ -552,15 +557,30 @@ function makeAdvice(report){
  advice.push({title:'Bài tập đề xuất',text:'Chia bài múa thành các đoạn ngắn, luyện động tác khó với tốc độ chậm, sau đó ghép cả nhóm theo nhịp. Quay lại cùng góc máy để so sánh giữa các buổi.'});
  return advice;
 }
+// Lựa chọn so sánh với video mẫu: chỉ hiện "cách so sánh" khi mẫu có nhiều người, chỉ hiện "người dẫn" khi theo người dẫn.
+function referenceCountValue(){const v=$('group-reference-count').value;return v==='same'?Number($('group-expected').value):Number(v);}
+function updateCompareUI(){
+ const many=$('group-reference-count').value==='same'||referenceCountValue()>1;
+ $('group-compare-field').hidden=!many;
+ $('group-leader-row').hidden=!many||$('group-compare-mode').value!=='leader';
+}
+for(const id of ['group-reference-count','group-compare-mode','group-expected'])$(id)?.addEventListener('change',updateCompareUI);
+updateCompareUI();
 $('group-form').addEventListener('submit',async event=>{
  event.preventDefault();if(practice||busy)return;
  const sampleId=$('group-reference').value,file=$('group-file').files?.[0],groupName=$('group-name').value.trim();
  if(!file||!sampleId||!groupName)return toast('Chọn video mẫu, tên nhóm và video luyện tập.',true);
  if(!['video/mp4','video/webm'].includes(file.type))return toast('Chỉ hỗ trợ MP4 hoặc WebM.',true);
  if(file.size>VIDEO_LIMIT)return toast('Video học sinh không được vượt 500 MB.',true);
+ {const refCount=referenceCountValue(),students=Number($('group-expected').value);
+  if($('group-compare-mode').value==='formation'&&refCount>1&&students>refCount)
+   return toast(`Video mẫu có ${refCount} người nhưng nhóm học sinh có ${students} người: không thể ghép theo đội hình. Hãy chọn “Cả nhóm theo một người mẫu dẫn”.`,true);}
  groupAnalysing=true;
  const max=Number($('group-duration').value),model=groupQualitySelect.value,
   mode=groupPipelineSelect.value,expectedCount=Number($('group-expected').value),
+  referenceSetting=$('group-reference-count').value,
+  referenceCount=referenceSetting==='same'?expectedCount:Number(referenceSetting),
+  compareMode=$('group-compare-mode').value,leaderRule=$('group-leader').value,mirror=$('group-mirror').checked,
   progress=$('group-progress'),btn=$('group-submit');btn.disabled=true;
  let video=null,url=null,engine=null;
  try{
@@ -575,15 +595,21 @@ $('group-form').addEventListener('submit',async event=>{
   const identicalTest=sync.method==='identical-file';
   // Tệp video giống hệt nhau: dùng cùng một lần nhận diện làm phép thử đối chứng.
   // Tránh hai lượt suy luận chọn người/khung khác nhau rồi báo sai lệch giả.
-  let refs=identicalTest?null:await referenceFrames(sampleId,max,p=>progress.textContent='Video mẫu '+Math.round(p*100)+'%',model,engine,expectedCount);
+  // Video mẫu đọc theo SỐ NGƯỜI CỦA VIDEO MẪU, không ép tìm đủ số học sinh (tránh bắt nhầm hình người trên phông).
+  let refs=identicalTest?null:await referenceFrames(sampleId,max,p=>progress.textContent='Video mẫu '+Math.round(p*100)+'%',model,engine,referenceCount);
   // Không mang ID/trạng thái từ video mẫu sang video học sinh.
   if(engine)engine.reset();else await freshPoseForVideo(model);
   video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
   url=URL.createObjectURL(file);video.src=url;busy=true;updatePracticeButton();
   const frames=await readFrames(video,max,max<=60?2:1,p=>progress.textContent='Video nhóm '+Math.round(p*100)+'%',engine,expectedCount);
   if(identicalTest){
-   refs=frames.filter(f=>f.poses?.length).map(f=>({t:f.t,pts:f.poses[0],poses:f.poses.slice(0,4)}));
+   refs=frames.filter(f=>f.poses?.length).map(f=>({t:f.t,pts:f.poses[0],poses:f.poses.slice(0,4),
+    ...(Array.isArray(f.trackIds)?{trackIds:f.trackIds.slice(0,4)}:{})}));
   }
+  // Chọn người mẫu dẫn / đối xứng gương. Tạo bản mới, không sửa khung mẫu trong bộ nhớ đệm.
+  const prepared=prepareReference(refs,{mode:referenceCount>1?compareMode:'formation',leader:leaderRule,mirror});
+  refs=prepared.frames;
+  if(refs.length<4)throw Error('Không giữ được người mẫu dẫn đủ lâu trong video mẫu. Thử chọn người dẫn theo vị trí khác hoặc kiểm tra số người trong video mẫu.');
   const sourceVideoDurationSec=video.duration;
   const analyzedDurationSec=Math.min(max,video.duration);
   // Khi không có mốc nhạc đủ chắc chắn, chỉ đề xuất mốc chuyển động, KHÔNG tự áp dụng.
@@ -597,6 +623,7 @@ $('group-form').addEventListener('submit',async event=>{
   const sample=library.find(x=>x.id===sampleId);
   const report={reportId:uuid(),title:groupName,sampleTitle:sample?.title||'',sampleId,kind:'Phân tích nhóm',date:freshTime(),
    group:{...summary.group,model,mode,method:mode==='hybrid'?'EfficientDet-Lite0 + cropped Pose 33':'Pose toàn cảnh',
+    referenceSetting,...prepared.info,
     rawExtraFrames:frames.filter(f=>(f.rawDetectedCount??f.poses.length)>expectedCount).length,
     discardedFrames:frames.filter(f=>(f.discardedBoxes||0)>0).length,
     ambiguousTrackFrames:frames.filter(f=>(f.ambiguousMatches||0)>0).length},
@@ -641,6 +668,7 @@ function refreshReportSummary(report){
  // detectionCoverage chỉ đo đúng số người, không đo thời lượng có khung xương.
  const trackingValue=Number.isFinite(g.trackingCoveragePct)?`${g.trackingCoveragePct}%`:'—';
  addMetric(tracking,'Tỷ lệ tracking',trackingValue);
+ if(g.compareMode)addMetric(tracking,'So sánh với mẫu',describeComparison(g));
  const trackingCard=tracking.lastElementChild;
  if(g.fullVideoAnalyzed===false&&trackingCard?.firstElementChild)
   trackingCard.firstElementChild.textContent='Tỷ lệ tracking (đoạn đã phân tích)';
