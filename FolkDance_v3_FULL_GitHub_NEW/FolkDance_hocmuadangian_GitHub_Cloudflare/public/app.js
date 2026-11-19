@@ -112,6 +112,8 @@ async function api(path,opts={}){
 }
 // Tin tức & hoạt động của nhà trường (chỉ giáo viên đã xác minh mới thấy khung đăng bài).
 const news=initNews({api,authHeaders,isAdmin:()=>!!adminKey,toast,uploadVideo:(file,onProgress)=>uploadR2InParts(file,{kind:'news'},onProgress)});
+// Bấm logo góc trên bên trái: về trang Tin tức & hoạt động (danh sách tin).
+$('brand-home')?.addEventListener('click',e=>{e.preventDefault();showPage('news');news.home();});
 // Tải theo phần 8 MiB để mỗi request đều dưới giới hạn Cloudflare Pages/Workers.
 // Mật khẩu quản trị chỉ ở request API; không bao giờ lưu trong URL hay localStorage.
 async function uploadR2InParts(file,info,onProgress=()=>{}){

@@ -91,7 +91,7 @@ async function prepareImage(file) {
 
 export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, confirmFn = message => window.confirm(message)}) {
   const $ = id => document.getElementById(id);
-  if (!$('page-news')) return {load: async () => {}, render: () => {}};
+  if (!$('page-news')) return {load: async () => {}, render: () => {}, home: () => {}};
 
   let posts = [];
   let shown = PAGE_SIZE;
@@ -467,5 +467,7 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
   });
 
   resetForm();
-  return {load, render};
+  /** Về danh sách tin (dùng khi bấm logo): đóng bài đang đọc, giữ nguyên bản nháp trong khung đăng bài. */
+  function home() { current = null; renderAdminState(); showView('list'); }
+  return {load, render, home};
 }
