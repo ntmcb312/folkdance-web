@@ -111,3 +111,7 @@ test('Học sinh tập đối xứng gương: bật tùy chọn gương thì kh�
   assert.ok(withMirror.group.accuracy >= 99, String(withMirror.group.accuracy));
   assert.ok(plain.group.accuracy < withMirror.group.accuracy - 10, `không gương ${plain.group.accuracy} / có gương ${withMirror.group.accuracy}`);
 });
+
+test('Mô tả cho luyện tập một người không ghi "Cả nhóm"', () => {
+  assert.equal(describeComparison({compareMode: 'leader', leaderRule: 'right', expectedCount: 1}), 'Theo người mẫu bên phải màn hình');
+});

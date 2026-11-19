@@ -44,7 +44,7 @@ export class PersonTracks{
   this.tracks=[];this.nextId=1;this.lastTime=null;
  }
  reset(){this.tracks=[];this.nextId=1;this.lastTime=null;}
- update(boxes,t,expected=this.expected){
+ update(boxes,t,expected=this.expected,{preferIds=null}={}){
   if(!Number.isFinite(t))throw Error('Tracking cần mốc thời gian hợp lệ.');
   if(this.lastTime!==null && t<this.lastTime-.01)this.reset();
   this.lastTime=t;
@@ -93,7 +93,9 @@ export class PersonTracks{
    const sustained=clamp(tr.hits/4,0,1);
    const activeMotion=clamp(tr.motion/.055,0,1);
    // Stage foreground/continuity signals, not face detection.
-   return floor*.35+visibleSize*.24+sustained*.17+activeMotion*.12+tr.score*.12;
+   // Ưu tiên giữ những người đang được theo dõi (luyện tập camera) để không nhảy sang người mới bước vào khung.
+   const keep=preferIds&&preferIds.has?.(tr.id)?.6:0;
+   return floor*.35+visibleSize*.24+sustained*.17+activeMotion*.12+tr.score*.12+keep;
   };
   const ordered=active.sort((a,b)=>priority(b)-priority(a));
   const picked=ordered.slice(0,this.expected).sort((a,b)=>a.id-b.id);

@@ -78,13 +78,13 @@ export class BrowserPersonPose{
    return toSourceLandmarks(this.pose.detect(canvas)?.landmarks?.[0],roi);
  }
  /** @returns {{poses:Array,trackIds:number[], rawDetectedCount:number,...}} */
- frame(video,t,expectedCount=this.expected){
+ frame(video,t,expectedCount=this.expected,{preferIds=null}={}){
   if(!this.detector||!this.pose)throw Error('Cần tải bộ phát hiện người trước.');
   const w=video.videoWidth||video.width,h=video.videoHeight||video.height;
   if(!w||!h)throw Error('Video chưa có kích thước hợp lệ.');
   const detections=this.detector.detect(video)?.detections||[];
   const boxes=personBoxes(detections,w,h,{minScore:this.minScore});
-  const matched=this.personTracks.update(boxes,t,expectedCount);
+  const matched=this.personTracks.update(boxes,t,expectedCount,{preferIds});
   const poses=[],trackIds=[],trackBoxes=[],trackConfidence=[];
   let retriedCrops=0,improvedCrops=0;
   for(const track of matched.selected){

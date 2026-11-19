@@ -51,3 +51,13 @@
 [ ] Cho học sinh cố ý múa chậm hơn mẫu khoảng 1 giây: độ chính xác vẫn cao, độ khớp nhịp giảm, có cảnh báo "Chậm nhịp so với mẫu".
 [ ] Mở báo cáo cũ đã lưu trước khi có tính năng này: vẫn hiện biểu đồ, không lỗi.
 [ ] Biểu đồ đọc rõ trên điện thoại, không tràn ngang.
+
+## Luyện tập camera nhóm
+
+[ ] Chọn "Số người trước camera = 3", đứng đủ xa: camera vẽ 3 khung xương, mỗi người có nhãn "1 · điểm", "2 · điểm", "3 · điểm" đọc xuôi (không bị ngược chữ).
+[ ] Điểm trực tiếp hiện dạng "82/100 · 3/3 người"; khi thiếu người có nhắc "Camera đang thấy 2/3 người".
+[ ] Video mẫu nhiều người: chọn đúng người mẫu dẫn thì điểm cao; chọn sai thì điểm thấp rõ.
+[ ] Có người ngoài đi ngang khung hình: AI vẫn giữ những người đang tập; báo cáo có lời khuyên "Camera thấy nhiều người hơn số đã chọn".
+[ ] Kết thúc: báo cáo "Luyện tập camera nhóm N người", có độ đồng đều, độ khớp nhịp, biểu đồ, xem lại được video đã ghi.
+[ ] 1 người: báo cáo "Luyện tập camera", không ghi "Cả nhóm".
+[ ] Đo tốc độ trên máy tính và điện thoại thật với 3–4 người (không bị đơ).

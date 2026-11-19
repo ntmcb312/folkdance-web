@@ -1,5 +1,5 @@
 import {scorePose,getFrame,summarize} from './scoring.mjs';
-import {analyseGroup,visibilityRatio,matchGroupPoses} from './group-analysis.mjs';
+import {analyseGroup,visibilityRatio,matchGroupPoses,poseCenter} from './group-analysis.mjs';
 import {displayPoseForFrame, reliableJoint} from './pose-quality.mjs';
 import {detailedFeedback} from './ai-feedback.mjs';
 import {BrowserPersonPose} from './browser-person-pose.mjs';
@@ -24,7 +24,7 @@ const REVIEW_THRESHOLD=70,VIDEO_LIMIT=500*1024*1024;
 const gradingCss=document.createElement('link');gradingCss.rel='stylesheet';gradingCss.href=new URL('./ai-feedback.css',import.meta.url).href;document.head.append(gradingCss);
 const BONES=[[11,12],[11,13],[13,15],[15,17],[15,19],[15,21],[12,14],[14,16],[16,18],[16,20],[16,22],
   [11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[24,26],[26,28],[28,30],[30,32]];
-let library=[],internetLinks=[],adminKey='',currentReferenceId='',poseTask=null,poseTaskModel=null,poseLoading=null,clock=0,stream=null,cameraTick=0;
+let library=[],internetLinks=[],adminKey='',currentReferenceId='',poseTask=null,poseTaskModel=null,poseLoading=null,clock=0,stream=null,cameraTick=0,cameraInterval=170,cameraLockedIds=new Set();
 let busy=false,groupAnalysing=false,practice=null,recorder=null,recorded=[],captureCanvas=document.createElement('canvas');
 let captureCtx=captureCanvas.getContext('2d'),latestReport=null,pendingVideo=null,reviewUrl=null,recordFinalizing=false;
 let history=[],showSkeleton=true,lastFrameIndex=-1,lastToast=null,cameraPersonPose=null;
@@ -398,26 +398,48 @@ function prepCanvas(canvas){const bounds=canvas.getBoundingClientRect();if(!boun
  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);return {ctx,w,h};
 }
 function markStatus(text,progress=null){$('practice-state').textContent=text;if(progress!==null)$('practice-progress').style.width=Math.round(progress*100)+'%';}
-function renderCamera(poses){const v=$('camera-video'),ready=prepCanvas($('skeleton'));if(!ready||!v.videoWidth)return;
- const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight);
- const time=practice?.referenceVideoTime??0,ref=practice?getFrame(practice.referenceFrames,time):null;
- const eligible=!!ref?.pts&&!!practice;
- if(poses?.[0])drawPose(ready.ctx,poses[0],rect,ref?.pts,eligible);
+// Thứ tự hiển thị 1..N theo vị trí trên màn hình (từ trái sang phải của hình đã lật gương).
+function screenOrder(poses){return poses.map((p,k)=>({k,x:poseCenter(p)?.x??.5})).sort((a,b)=>b.x-a.x).map(o=>o.k);}
+function renderCamera(poses,refPoses=[],matches=[]){const v=$('camera-video'),ready=prepCanvas($('skeleton'));if(!ready||!v.videoWidth)return;
+ const rect=fit(ready.w,ready.h,v.videoWidth,v.videoHeight),many=cameraPeople()>1;
+ const order=screenOrder(poses||[]);
+ order.forEach((k,rank)=>{
+  const pose=poses[k],m=matches[k],refPose=m?refPoses[m.referenceIndex??0]:(refPoses.length===1?refPoses[0]:null);
+  drawPose(ready.ctx,pose,rect,refPose,!!practice&&!!refPose);
+  if(many){const head=pose[0]&&Number.isFinite(pose[0].x)?pose[0]:poseCenter(pose);if(!head)return;
+   const x=rect.x+head.x*rect.w,y=Math.max(16,rect.y+head.y*rect.h-22),label=(rank+1)+(m&&practice?' · '+m.score:'');
+   const ctx=ready.ctx;ctx.save();ctx.translate(x,y);ctx.scale(-1,1); // hủy lật gương của CSS để chữ đọc xuôi
+   ctx.font='bold 13px system-ui,sans-serif';const w=ctx.measureText(label).width+12;
+   ctx.fillStyle='rgba(72,35,61,.85)';ctx.beginPath();ctx.roundRect?.(-w/2,-12,w,20,8);ctx.fill();
+   ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(label,0,3);ctx.restore();}
+ });
  if(recorder?.state==='recording'&&captureCtx){captureCtx.clearRect(0,0,captureCanvas.width,captureCanvas.height);
   const dst=fit(captureCanvas.width,captureCanvas.height,v.videoWidth,v.videoHeight);captureCtx.drawImage(v,dst.x,dst.y,dst.w,dst.h);}
 }
 function cameraLoop(now){if(!stream)return;requestAnimationFrame(cameraLoop);
- const v=$('camera-video');if(busy||groupAnalysing||(!poseTask&&!cameraPersonPose)||v.readyState<2||now-cameraTick<170)return;
+ const v=$('camera-video');if(busy||groupAnalysing||(!poseTask&&!cameraPersonPose)||v.readyState<2||now-cameraTick<cameraInterval)return;
  cameraTick=now;
  try{
-  const poses=cameraPersonPose?cameraPersonPose.frame(v,now/1000,1).poses:(detect(v).landmarks||[]);
+  const n=practice?.people??cameraPeople(),began=performance.now();
+  const result=cameraPersonPose?cameraPersonPose.frame(v,now/1000,n,{preferIds:cameraLockedIds}):{poses:detect(v).landmarks||[]};
+  // Nhiều người tốn thời gian hơn: tự giãn nhịp nhận diện để máy không bị đơ (tối thiểu 170 ms, tối đa 600 ms).
+  cameraInterval=Math.min(600,Math.max(170,(performance.now()-began)*1.6));
+  const poses=result.poses||[];
+  if(Array.isArray(result.trackIds))cameraLockedIds=new Set(result.trackIds);
   if(practice)practice.referenceVideoTime=$('reference-video').currentTime;
-  renderCamera(poses);
-  if(practice?.running){const t=practice.referenceVideoTime,ref=getFrame(practice.referenceFrames,t),pts=poses[0];
-   if(pts){practice.frames.push({t,poses:[pts]});
-    if(ref){const comparison=scorePose(ref.pts,pts);if(comparison){practice.records.push({...comparison,t});
-     $('live-score').textContent=comparison.score+'/100';$('live-score').hidden=false;}}
-   }else{practice.frames.push({t,poses:[]});}
+  const t=practice?.referenceVideoTime??0,ref=practice?getFrame(practice.referenceFrames,t):null;
+  const refPoses=ref?.poses?.length?ref.poses:(ref?.pts?[ref.pts]:[]);
+  const matches=refPoses.length&&poses.length?matchGroupPoses(refPoses,poses):[];
+  renderCamera(poses,refPoses,matches);
+  if(practice?.running){
+   practice.frames.push({t,...result,poses});
+   const usable=matches.filter(Boolean);
+   if(n===1&&usable[0])practice.records.push({...usable[0],t});
+   if(usable.length){
+    const avg=Math.round(usable.reduce((a,m)=>a+m.score,0)/usable.length);
+    $('live-score').textContent=n>1?`${avg}/100 · ${Math.min(usable.length,n)}/${n} người`:avg+'/100';$('live-score').hidden=false;
+   }
+   if(n>1&&poses.length<n)$('practice-message').textContent=`Camera đang thấy ${poses.length}/${n} người — lùi xa hoặc dàn hàng để thấy đủ toàn thân.`;
   }
  }catch(e){console.warn('Camera inference:',e);}
 }
@@ -431,16 +453,17 @@ $('camera-toggle').onclick=async()=>{
   stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false});
   $('camera-video').srcObject=stream;await $('camera-video').play();
   markStatus('Đang tải AI…');
-  cameraPersonPose=new BrowserPersonPose({modelURL:MODEL_URLS.full,expected:1});
-  await cameraPersonPose.init();cameraPersonPose.reset();
+  cameraPersonPose=new BrowserPersonPose({modelURL:MODEL_URLS.full,expected:cameraPeople()});
+  await cameraPersonPose.init();cameraPersonPose.reset();cameraLockedIds=new Set();cameraInterval=170;
   $('camera-empty').hidden=true;$('camera-status').textContent='ĐANG BẬT';
-  $('camera-toggle').textContent='Tắt camera';markStatus('Camera đã sẵn sàng');$('practice-message').textContent='Đứng đủ xa để thấy toàn thân.';
+  $('camera-toggle').textContent='Tắt camera';markStatus('Camera đã sẵn sàng');$('practice-message').textContent=cameraPeople()>1?`Đặt camera đủ xa để thấy toàn thân cả ${cameraPeople()} người.`:'Đứng đủ xa để thấy toàn thân.';
   updatePracticeButton();requestAnimationFrame(cameraLoop);
  }catch(e){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}cameraPersonPose?.close();cameraPersonPose=null;toast(e.message,true);updatePracticeButton();}
 };
 window.addEventListener('beforeunload',()=>{stream?.getTracks().forEach(t=>t.stop());cameraPersonPose?.close();});
 function setPracticeState(running){$('practice-start').hidden=running;$('practice-stop').hidden=!running;
  $('camera-toggle').disabled=running;$('reference-select').disabled=running;$('practice-duration').disabled=running;
+ for(const id of ['camera-people','practice-reference-count','practice-compare-mode','practice-leader','practice-mirror'])if($(id))$(id).disabled=running;
  if(!running)updatePracticeButton();}
 function startRecord(){recorded=[];recorder=null;recordFinalizing=false;if(!captureCtx||!captureCanvas.captureStream||!window.MediaRecorder)return;
  const v=$('camera-video');captureCanvas.width=960;captureCanvas.height=Math.round(960*(v.videoHeight||720)/(v.videoWidth||1280));
@@ -449,7 +472,7 @@ function startRecord(){recorded=[];recorder=null;recordFinalizing=false;if(!capt
   const mine=recorder;mine.ondataavailable=e=>{if(e.data.size)recorded.push(e.data);};
   mine.onstop=()=>{mine.stream.getTracks().forEach(t=>t.stop());recordFinalizing=false;
    if(recorded.length){pendingVideo=new Blob(recorded,{type:'video/webm'});$('save-session-status').textContent='Video camera đã sẵn sàng để lưu vào R2.';
-    if(latestReport?.kind==='Luyện tập camera')openReviewBlob(pendingVideo);}
+    if(latestReport?.kind==='Luyện tập camera'||latestReport?.source==='camera')openReviewBlob(pendingVideo);}
    else $('save-session-status').textContent='Máy không hỗ trợ ghi video camera; có thể lưu báo cáo không kèm video.';
    $('save-session').disabled=!!latestReport?.saved;
   };mine.start(1000);
@@ -460,11 +483,22 @@ $('practice-start').onclick=async()=>{
  $('practice-start').disabled=true;const duration=Number($('practice-duration').value);
  try{
   markStatus('Đang phân tích video mẫu…',0);
-  const refs=await referenceFrames(sample.id,duration,p=>{$('practice-message').textContent='Video mẫu '+Math.round(p*100)+'%';$('practice-progress').style.width=p*100+'%';});
+  const people=cameraPeople(),refCount=Number($('practice-reference-count').value)||1;
+  const compareMode=$('practice-compare-mode').value,leaderRule=$('practice-leader').value,mirror=$('practice-mirror').checked;
+  if(compareMode==='formation'&&refCount>1&&people>refCount)throw Error(`Video mẫu có ${refCount} người nhưng trước camera có ${people} người: không thể ghép theo đội hình. Hãy chọn “Cả nhóm theo một người mẫu dẫn”.`);
+  const onProgress=p=>{$('practice-message').textContent='Video mẫu '+Math.round(p*100)+'%';$('practice-progress').style.width=p*100+'%';};
+  // 1 người & mẫu 1 người: giữ cách đọc nhanh như cũ. Có nhiều người: tách từng người để bám và chọn đúng người mẫu.
+  const raw=people===1&&refCount===1?await referenceFrames(sample.id,duration,onProgress)
+   :await referenceFrames(sample.id,duration,onProgress,'full',cameraPersonPose,refCount);
+  cameraPersonPose?.reset();cameraLockedIds=new Set();
+  const prepared=prepareReference(raw,{mode:refCount>1?compareMode:'formation',leader:leaderRule,mirror});
+  const refs=prepared.frames;
+  if(refs.length<4)throw Error('Không giữ được người mẫu dẫn đủ lâu trong video mẫu. Thử chọn vị trí người dẫn khác.');
   if(!stream)throw Error('Camera đã tắt.');
   const v=$('reference-video');await waitMetadata(v);v.currentTime=0;
   pendingVideo=null;practice={running:true,frames:[],records:[],referenceFrames:refs,referenceVideoTime:0,
-   sampleTitle:sample.title,sampleId:sample.id,started:performance.now(),limit:duration,timer:null};
+   sampleTitle:sample.title,sampleId:sample.id,started:performance.now(),limit:duration,timer:null,
+   people,referenceInfo:{referenceSetting:String(refCount),...prepared.info}};
   setPracticeState(true);startRecord();
   try{await v.play();}catch(e){stopPractice();throw Error('Không phát được video mẫu: '+e.message);}
   markStatus('Đang luyện tập…',0);$('camera-status').textContent='ĐANG LUYỆN TẬP';
@@ -488,7 +522,8 @@ function stopPractice(){if(!practice)return;
  const p=practice;practice=null;clearInterval(p.timer);$('reference-video').pause();
  if(recorder?.state==='recording'){recordFinalizing=true;recorder.stop();}$('live-score').hidden=true;
  setPracticeState(false);$('camera-status').textContent=stream?'ĐANG BẬT':'CHƯA BẬT';
- const stats=summarize({'Cả nhóm':p.records},REVIEW_THRESHOLD);
+ if(p.people>1)return finishCameraGroup(p);
+ const stats=summarize({'Cá nhân':p.records},REVIEW_THRESHOLD);
  const valid=stats.people[0]?.frames||0,score=stats.people[0]?.score??null;
  const total=p.frames.length,coverage=total?Math.round(valid/total*100):0;
  const cameraTracking=measureTrackingTime(p.frames,{expectedCount:1});
@@ -496,7 +531,8 @@ function stopPractice(){if(!practice)return;
   ...cameraTracking,
   expectedCount:1,countMismatchFrames:total-p.frames.filter(f=>f.poses.length).length,
   unclearFrames:p.frames.filter(f=>f.poses.length&&visibilityRatio(f.poses[0])<2/3).length,
-  riskFrames:0,changedCountFrames:0,reliability:coverage<60?'Không đủ dữ liệu':'Cần giáo viên kiểm tra'};
+  riskFrames:0,changedCountFrames:0,reliability:coverage<60?'Không đủ dữ liệu':'Cần giáo viên kiểm tra',
+  extraPeopleFrames:p.frames.filter(f=>(f.acceptedBoxes??0)>1).length,...p.referenceInfo};
  const report={reportId:uuid(),title:'Luyện tập camera · '+p.sampleTitle,sampleTitle:p.sampleTitle,
   sampleId:p.sampleId,kind:'Luyện tập camera',date:freshTime(),group,flags:stats.flags,
   events:stats.flags.map(f=>({start:f.t,time:f.t.toFixed(1)+' giây',code:'pose',label:'Tư thế tương đồng dưới ngưỡng'})),
@@ -505,6 +541,25 @@ function stopPractice(){if(!practice)return;
  report.advice=makeAdvice(report);
  setReport(report,null);markStatus(valid<4?'Chưa đủ dữ liệu':'Đã luyện tập xong',1);
  $('practice-message').textContent=score===null?'Cần thấy toàn thân rõ hơn để chấm điểm.':`Điểm tham khảo: ${score}/100.`;
+ showPage('report');showReportTab('current');
+}
+// Luyện tập camera nhiều người: chấm như phân tích nhóm. Video mẫu và camera chạy cùng lúc nên lệch thời gian = 0.
+const CAMERA_SYNC={mode:'manual',method:'camera',offsetSec:0,confidence:1,details:'Luyện tập trực tiếp: video mẫu và camera chạy cùng lúc.'};
+function finishCameraGroup(p){
+ const n=p.people,last=p.frames.at(-1)?.t??0;
+ const summary=analyseGroup(p.frames,p.referenceFrames,{threshold:REVIEW_THRESHOLD,expectedCount:n,sync:CAMERA_SYNC,
+  analyzedDurationSec:last,sourceVideoDurationSec:last,alignment:'dtw'});
+ const report={reportId:uuid(),title:`Luyện tập camera nhóm ${n} người · ${p.sampleTitle}`,sampleTitle:p.sampleTitle,sampleId:p.sampleId,
+  kind:'Phân tích nhóm',source:'camera',date:freshTime(),
+  group:{...summary.group,model:'full',mode:'hybrid',method:'Camera trực tiếp · EfficientDet-Lite0 + Pose 33',...p.referenceInfo,
+   extraPeopleFrames:p.frames.filter(f=>(f.acceptedBoxes??0)>n).length,
+   discardedFrames:p.frames.filter(f=>(f.discardedBoxes||0)>0).length,
+   ambiguousTrackFrames:p.frames.filter(f=>(f.ambiguousMatches||0)>0).length},
+  flags:summary.flags,events:summary.events,timeline:summary.timeline,sync:CAMERA_SYNC,
+  frames:compactFrames(p.frames),referenceFrames:compactRefs(p.referenceFrames),videoExt:null};
+ report.advice=makeAdvice(report);
+ setReport(report,null);markStatus(summary.group.score===null?'Chưa đủ dữ liệu':'Đã luyện tập xong',1);
+ $('practice-message').textContent=summary.group.score===null?`Cần thấy rõ toàn thân cả ${n} người hơn để chấm điểm.`:`Điểm tham khảo của nhóm: ${summary.group.score}/100.`;
  showPage('report');showReportTab('current');
 }
 $('practice-stop').onclick=stopPractice;
@@ -559,6 +614,9 @@ function makeAdvice(report){
  if(g.referenceCoverage!==undefined&&g.referenceCoverage<95){
   advice.push({title:'Kiểm tra thời lượng video mẫu',text:`Chỉ ${g.referenceCoverage}% khung video test có mốc video mẫu tương ứng. Hãy chọn hai đoạn có cùng động tác và thời gian bắt đầu để đánh giá chính xác hơn.`});
  }
+ if(g.extraPeopleFrames>0){
+  advice.push({title:'Camera thấy nhiều người hơn số đã chọn',text:`Ở ${g.extraPeopleFrames} khung, camera phát hiện thêm người ngoài số người đã chọn. AI ưu tiên giữ đúng những người đang theo dõi, nhưng nên để người không tham gia đứng ngoài khung hình.`});
+ }
  if(g.compareMode==='leader'&&g.leaderReacquired>0){
   advice.push({title:'Người mẫu dẫn từng bị mất dấu',text:`Trong video mẫu, người dẫn bị mất dấu ${g.leaderReacquired} lần và AI đã chọn lại theo vị trí (${describeComparison(g)}). Nên xem lại đoạn đó để chắc AI vẫn bám đúng người dẫn.`});
  }
@@ -571,6 +629,17 @@ function makeAdvice(report){
  advice.push({title:'Bài tập đề xuất',text:'Chia bài múa thành các đoạn ngắn, luyện động tác khó với tốc độ chậm, sau đó ghép cả nhóm theo nhịp. Quay lại cùng góc máy để so sánh giữa các buổi.'});
  return advice;
 }
+// Luyện tập camera: số người trước camera, số người mẫu, người dẫn, gương.
+function cameraPeople(){return Math.min(4,Math.max(1,Number($('camera-people')?.value)||1));}
+function updatePracticeCompareUI(){
+ const many=(Number($('practice-reference-count')?.value)||1)>1;
+ if($('practice-compare-field'))$('practice-compare-field').hidden=!many;
+ if($('practice-leader-field'))$('practice-leader-field').hidden=!many||$('practice-compare-mode').value!=='leader';
+}
+for(const id of ['practice-reference-count','practice-compare-mode'])$(id)?.addEventListener('change',updatePracticeCompareUI);
+$('camera-people')?.addEventListener('change',()=>{cameraLockedIds=new Set();cameraPersonPose?.reset();
+ if(stream&&!practice)$('practice-message').textContent=cameraPeople()>1?`Đặt camera đủ xa để thấy toàn thân cả ${cameraPeople()} người.`:'Đứng đủ xa để thấy toàn thân.';});
+updatePracticeCompareUI();
 // Lựa chọn so sánh với video mẫu: chỉ hiện "cách so sánh" khi mẫu có nhiều người, chỉ hiện "người dẫn" khi theo người dẫn.
 function referenceCountValue(){const v=$('group-reference-count').value;return v==='same'?Number($('group-expected').value):Number(v);}
 function updateCompareUI(){
@@ -662,7 +731,8 @@ function renderSyncStatus(report){
  if(!isGroup)return;
  const sync=report.sync||{mode:'unverified',offsetSec:0,details:'Báo cáo cũ chưa có đồng bộ âm nhạc.'};
  const status=$('sync-status'),offset=Number(sync.offsetSec)||0;
- if(sync.method==='identical-file')status.textContent='Hai tệp video giống hệt từng byte · mốc lệch 0,0 giây. Đây là phép thử đối chứng bộ AI, không phải đánh giá học sinh.';
+ if(sync.method==='camera')status.textContent='Luyện tập trực tiếp bằng camera: video mẫu và camera chạy cùng lúc (lệch 0,0 giây). Có thể chỉnh mốc nếu học sinh phản ứng chậm.';
+ else if(sync.method==='identical-file')status.textContent='Hai tệp video giống hệt từng byte · mốc lệch 0,0 giây. Đây là phép thử đối chứng bộ AI, không phải đánh giá học sinh.';
  else if(sync.mode==='auto')status.textContent=`Đã tự đồng bộ theo nhạc · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây (độ tin cậy ước lượng ${Math.round((sync.confidence||0)*100)}%).`;
  else if(sync.mode==='manual')status.textContent=`Đã dùng mốc thời gian do giáo viên xác nhận · lệch ${offset>=0?'+':''}${offset.toFixed(1)} giây.`;
  else status.textContent=`Chưa tự đồng bộ được nhạc. Điểm và mốc sai lệch cần được kiểm tra thủ công. ${sync.details||''}`;

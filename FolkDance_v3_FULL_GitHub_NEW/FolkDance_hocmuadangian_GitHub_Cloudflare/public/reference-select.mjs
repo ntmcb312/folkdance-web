@@ -129,7 +129,7 @@ export function prepareReference(frames, {mode = 'formation', leader = 'center',
 /** Mô tả ngắn cách so sánh để hiện trong báo cáo. */
 export function describeComparison(group = {}) {
   const parts = [];
-  if (group.compareMode === 'leader') parts.push('Cả nhóm theo người mẫu ' + (LEADER_LABELS[group.leaderRule] || 'dẫn'));
+  if (group.compareMode === 'leader') parts.push((group.expectedCount === 1 ? 'Theo người mẫu ' : 'Cả nhóm theo người mẫu ') + (LEADER_LABELS[group.leaderRule] || 'dẫn'));
   else if (group.compareMode === 'formation') parts.push(group.referencePeople > 1 ? 'Theo đội hình (mỗi học sinh ↔ một người mẫu)' : 'Theo một người mẫu');
   if (group.mirror) parts.push('đối xứng gương');
   return parts.join(' · ');

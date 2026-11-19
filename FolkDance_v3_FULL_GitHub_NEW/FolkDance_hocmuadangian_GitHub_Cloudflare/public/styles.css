@@ -88,3 +88,7 @@ footer{padding:30px 0;color:#967b8a;font-size:11px}.toast{position:fixed;right:2
 .score-timeline-legend{margin:8px 2px 0}
 @media print{.score-timeline-svg{border-color:#ccc}}
 .tl-band-timing{fill:#7d55c7;opacity:.10}.tl-band-pose{fill:#f47744;opacity:.12}
+/* Luyện tập camera nhiều người */
+.practice-group-tools{flex-wrap:wrap;align-items:flex-end}
+.practice-group-tools .field{min-width:170px}
+.practice-group-tools .practice-mirror{margin:0 0 12px}
