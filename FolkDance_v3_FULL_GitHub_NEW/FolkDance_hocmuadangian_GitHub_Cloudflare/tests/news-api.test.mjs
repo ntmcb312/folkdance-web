@@ -4,7 +4,9 @@ import {onRequestGet as listNews, onRequestPost as createNews} from '../function
 import {onRequestGet as getNews, onRequestPut as updateNews, onRequestDelete as deleteNews} from '../functions/api/news/[id].js';
 import {onRequestPost as uploadImage} from '../functions/api/news/image/index.js';
 import {onRequestGet as getImage, onRequestDelete as deleteImage} from '../functions/api/news/image/[id].js';
-import {sniffImage, summaryOf, metadataFor, validatePostInput, todayVN, CATEGORIES} from '../src/news-api.mjs';
+import {onRequestGet as getVideo, onRequestHead as headVideo, onRequestDelete as deleteVideo} from '../functions/api/news/video/[id].js';
+import {onRequestPost as uploadsApi} from '../functions/api/uploads/index.js';
+import {sniffImage, summaryOf, metadataFor, validatePostInput, validateVideos, todayVN, CATEGORIES} from '../src/news-api.mjs';
 
 const secret = 'strong-teacher-password-123456';
 const base = 'https://hocmuadangian.pages.dev/api/news';
@@ -257,4 +259,82 @@ test('Hàm phụ: tóm tắt và kiểm tra dữ liệu', () => {
   const kept = validatePostInput({title: 'A', content: 'B'}, {category: 'Tin tức', date: '2026-01-02', imageId: null});
   assert.equal(kept.value.category, 'Tin tức');
   assert.equal(kept.value.date, '2026-01-02');
+});
+
+// ---------- Video đính kèm ----------
+const vid = n => `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`;
+const putVideo = (e, id, type = 'video/mp4') => e.VIDEO_BUCKET.put('news/videos/' + id, new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 1, 2, 3]), {httpMetadata: {contentType: type}});
+const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+
+test('Chỉ nhận liên kết YouTube/Vimeo và tệp video hợp lệ, tối đa 4, bỏ trùng', () => {
+  const ok = validateVideos([{kind: 'link', url: YT}, {kind: 'link', url: 'https://youtu.be/dQw4w9WgXcQ'}, {kind: 'file', id: vid(1) + '.mp4'}]);
+  assert.equal(ok.value.length, 2);
+  assert.equal(ok.value[0].embed, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  // Địa chỉ nhúng do client gửi không được tin
+  assert.equal(validateVideos([{kind: 'link', url: YT, embed: 'https://evil.example/x'}]).value[0].embed, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  for (const bad of [
+    [{kind: 'link', url: 'http://www.youtube.com/watch?v=dQw4w9WgXcQ'}], [{kind: 'link', url: 'https://evil.example/v.mp4'}],
+    [{kind: 'link', url: 'javascript:alert(1)'}], [{kind: 'file', id: '../x.mp4'}], [{kind: 'file', id: vid(1) + '.exe'}], ['x'], 'x'
+  ]) assert.ok(validateVideos(bad).error, JSON.stringify(bad));
+  assert.ok(validateVideos(Array.from({length: 5}, (_, i) => ({kind: 'file', id: vid(i) + '.mp4'}))).error);
+  assert.deepEqual(validateVideos([]).value, []);
+});
+
+test('Đăng bài kèm video: kiểm tra tệp tồn tại; danh sách có số video; mọi người xem được video', async () => {
+  const e = env();
+  const missing = await createNews({env: e, request: jsonReq(base, 'POST', sample({videos: [{kind: 'file', id: vid(1) + '.mp4'}]}))});
+  assert.equal(missing.status, 409);
+  await putVideo(e, vid(1) + '.mp4');
+  const post = await publish(e, sample({videos: [{kind: 'file', id: vid(1) + '.mp4'}, {kind: 'link', url: YT}]}));
+  assert.equal(post.videos.length, 2);
+  const list = await (await listNews({env: e, request: new Request(base)})).json();
+  assert.equal(list.posts[0].videoCount, 2);
+  const full = await (await getNews({env: e, params: {id: post.id}})).json();
+  assert.equal(full.videos[1].kind, 'link');
+  const res = await getVideo({env: e, request: new Request(base + '/video/x'), params: {id: vid(1) + '.mp4'}});
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'video/mp4');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal((await headVideo({env: e, params: {id: vid(1) + '.mp4'}})).status, 200);
+  assert.equal((await getVideo({env: e, request: new Request(base), params: {id: vid(9) + '.mp4'}})).status, 404);
+  assert.equal((await getVideo({env: e, request: new Request(base), params: {id: '../sessions/videos/a.mp4'}})).status, 400);
+});
+
+test('Sửa bài: giữ video nếu không gửi trường videos; gỡ/đổi video sẽ xóa tệp cũ; xóa bài xóa mọi video', async () => {
+  const e = env();
+  await putVideo(e, vid(1) + '.mp4'); await putVideo(e, vid(2) + '.webm', 'video/webm');
+  const post = await publish(e, sample({videos: [{kind: 'file', id: vid(1) + '.mp4'}]}));
+  const keep = await (await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', sample({title: 'Tiêu đề mới'}))})).json();
+  assert.equal(keep.post.videos.length, 1);
+  assert.ok(e.VIDEO_BUCKET.store.has('news/videos/' + vid(1) + '.mp4'));
+  const swap = await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', sample({videos: [{kind: 'file', id: vid(2) + '.webm'}, {kind: 'link', url: YT}]}))});
+  assert.equal(swap.status, 200);
+  assert.ok(!e.VIDEO_BUCKET.store.has('news/videos/' + vid(1) + '.mp4'), 'video cũ phải bị xóa');
+  const bad = await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', sample({videos: [{kind: 'file', id: vid(7) + '.mp4'}]}))});
+  assert.equal(bad.status, 409);
+  const clear = await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', sample({videos: []}))});
+  assert.equal((await clear.json()).post.videos.length, 0);
+  assert.ok(!e.VIDEO_BUCKET.store.has('news/videos/' + vid(2) + '.webm'));
+  await putVideo(e, vid(3) + '.mp4');
+  const again = await publish(e, sample({videos: [{kind: 'file', id: vid(3) + '.mp4'}]}));
+  assert.equal((await deleteNews({env: e, request: plainReq(base + '/' + again.id, 'DELETE'), params: {id: again.id}})).status, 200);
+  assert.ok(!e.VIDEO_BUCKET.store.has('news/videos/' + vid(3) + '.mp4'));
+});
+
+test('Chỉ giáo viên được dọn video mồ côi; tải video lên R2 dùng đường dẫn news/videos/', async () => {
+  const e = env();
+  await putVideo(e, vid(4) + '.mp4');
+  assert.equal((await deleteVideo({env: e, request: plainReq(base, 'DELETE', {key: null}), params: {id: vid(4) + '.mp4'}})).status, 401);
+  assert.equal((await deleteVideo({env: e, request: plainReq(base, 'DELETE', {origin: 'https://evil.example'}), params: {id: vid(4) + '.mp4'}})).status, 403);
+  assert.ok(e.VIDEO_BUCKET.store.has('news/videos/' + vid(4) + '.mp4'));
+  assert.equal((await deleteVideo({env: e, request: plainReq(base, 'DELETE'), params: {id: vid(4) + '.mp4'}})).status, 200);
+  assert.ok(!e.VIDEO_BUCKET.store.has('news/videos/' + vid(4) + '.mp4'));
+
+  let createdKey = null;
+  e.VIDEO_BUCKET.createMultipartUpload = async key => { createdKey = key; return {uploadId: 'u1'}; };
+  const up = body => new Request('https://hocmuadangian.pages.dev/api/uploads', {method: 'POST', headers: {'content-type': 'application/json', 'x-folkdance-admin-key': secret}, body: JSON.stringify(body)});
+  const made = await uploadsApi({env: e, request: up({action: 'create', kind: 'news', type: 'video/mp4', size: 1000})});
+  assert.equal(made.status, 201);
+  assert.match(createdKey, /^news\/videos\/[0-9a-f-]{36}\.mp4$/);
+  assert.equal((await uploadsApi({env: e, request: up({action: 'create', kind: 'news', type: 'video/x-msvideo', size: 1000})})).status, 415);
 });

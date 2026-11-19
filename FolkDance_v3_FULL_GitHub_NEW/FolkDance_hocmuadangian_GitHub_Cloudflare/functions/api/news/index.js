@@ -1,6 +1,6 @@
 import {apiJson, requireBucket} from '../../../src/video-api.mjs';
 import {
-  POST_PREFIX, POST_ID_RE, CATEGORIES, MAX_LIST, imageKey, guardAdmin, readJson,
+  POST_PREFIX, POST_ID_RE, CATEGORIES, MAX_LIST, imageKey, videoKey, videoFileIds, guardAdmin, readJson,
   validatePostInput, listItem, compareNews, savePost
 } from '../../../src/news-api.mjs';
 
@@ -45,6 +45,9 @@ export async function onRequestPost({request, env}) {
     const {imageId} = checked.value;
     if (imageId && !(await env.VIDEO_BUCKET.head(imageKey(imageId))))
       return apiJson({error: 'Không tìm thấy ảnh đã tải lên. Hãy chọn ảnh và thử lại.'}, 409);
+    for (const id of videoFileIds(checked.value))
+      if (!(await env.VIDEO_BUCKET.head(videoKey(id))))
+        return apiJson({error: 'Không tìm thấy video đã tải lên. Hãy tải lại video và thử lại.'}, 409);
     const now = new Date().toISOString();
     const post = {id: crypto.randomUUID(), ...checked.value, createdAt: now, updatedAt: now};
     await savePost(env, post);

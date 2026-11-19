@@ -110,7 +110,7 @@ async function api(path,opts={}){
  if(!r.ok)throw Error(data?.error||`HTTP ${r.status}`);return data;
 }
 // Tin tức & hoạt động của nhà trường (chỉ giáo viên đã xác minh mới thấy khung đăng bài).
-const news=initNews({api,authHeaders,isAdmin:()=>!!adminKey,toast});
+const news=initNews({api,authHeaders,isAdmin:()=>!!adminKey,toast,uploadVideo:(file,onProgress)=>uploadR2InParts(file,{kind:'news'},onProgress)});
 // Tải theo phần 8 MiB để mỗi request đều dưới giới hạn Cloudflare Pages/Workers.
 // Mật khẩu quản trị chỉ ở request API; không bao giờ lưu trong URL hay localStorage.
 async function uploadR2InParts(file,info,onProgress=()=>{}){

@@ -1,9 +1,10 @@
 import {apiJson, checkAdmin, requireBucket, sameOrigin, MEDIA_TYPES, PREFIX} from '../../../src/video-api.mjs';
 import {validId, videoKey} from '../../../src/session-api.mjs';
+import {VIDEO_PREFIX} from '../../../src/news-api.mjs';
 
 const MAX_BYTES=500*1024*1024;
 const PART_BYTES=8*1024*1024;
-const KEY_RE=/^(?:samples\/[0-9a-f-]{36}\.(?:mp4|webm)|sessions\/videos\/[0-9a-f-]{36}\.(?:mp4|webm))$/i;
+const KEY_RE=/^(?:samples\/[0-9a-f-]{36}\.(?:mp4|webm)|sessions\/videos\/[0-9a-f-]{36}\.(?:mp4|webm)|news\/videos\/[0-9a-f-]{36}\.(?:mp4|webm))$/i;
 const UPLOAD_ID_MAX_LENGTH=600;
 function validKey(key){return typeof key==='string'&&key.length<140&&KEY_RE.test(key);}
 function validUploadId(value){return typeof value==='string'&&value.length>=1&&value.length<=UPLOAD_ID_MAX_LENGTH&&!/[\r\n\x00]/.test(value);}
@@ -28,6 +29,8 @@ export async function onRequestPost({request,env}){
     const description=String(data.description||'').trim().slice(0,300);
     key=PREFIX+crypto.randomUUID()+'.'+ext;
     opts.customMetadata={title,description};
+   }else if(data.kind==='news'){
+    key=VIDEO_PREFIX+crypto.randomUUID()+'.'+ext;
    }else if(data.kind==='session'){
     if(!validId(data.reportId))return apiJson({error:'Mã buổi tập không hợp lệ.'},400);
     key=videoKey(data.reportId,ext);

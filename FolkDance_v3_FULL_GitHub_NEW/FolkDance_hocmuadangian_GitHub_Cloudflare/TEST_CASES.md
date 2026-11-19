@@ -30,3 +30,7 @@
 [ ] `POST /api/news` không có mật khẩu → 401; từ website khác → 403.
 [ ] Nội dung có `<script>` hoặc thẻ HTML hiển thị như chữ thường, không chạy.
 [ ] Trên điện thoại không bị tràn ngang.
+[ ] Đăng bài kèm 1 video MP4/WebM (> 8 MB để tải nhiều phần) và 1 liên kết YouTube: người xem phát được video và thấy khung YouTube.
+[ ] Dán liên kết không phải YouTube/Vimeo hoặc thêm quá 4 video thì bị từ chối.
+[ ] Sửa bài, bỏ video đã tải lên: tệp biến mất khỏi R2; xóa bài cũng xóa mọi video kèm theo.
+[ ] Video tua được (kéo thanh thời gian) và chạy trên điện thoại.

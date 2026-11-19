@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatNewsDate, splitParagraphs, imageUrl, layoutNews, metaText} from '../public/news.mjs';
+import {formatNewsDate, splitParagraphs, imageUrl, layoutNews, metaText, videoUrl, embedUrl, videoItems, looksLikeVideoLink} from '../public/news.mjs';
 
 test('Định dạng ngày dd.mm.yyyy; giá trị lạ trả về rỗng', () => {
   assert.equal(formatNewsDate('2026-11-13'), '13.11.2026');
@@ -40,4 +40,37 @@ test('Dòng thông tin gồm ngày và chuyên mục', () => {
   assert.equal(metaText({date: '2026-11-13', category: 'Tin tức'}), '13.11.2026 · Tin tức');
   assert.equal(metaText({category: 'Tin tức'}), 'Tin tức');
   assert.equal(metaText(null), '');
+});
+
+test('Video: chỉ phát tệp hợp lệ và chỉ nhúng đúng khuôn YouTube/Vimeo', () => {
+  const id = '8675eeca-4cc7-4970-b5bd-3d16f02b52ab';
+  assert.equal(videoUrl(id + '.mp4'), '/api/news/video/' + id + '.mp4');
+  assert.equal(videoUrl(id + '.webm'), '/api/news/video/' + id + '.webm');
+  for (const bad of [null, '', id, id + '.avi', '../' + id + '.mp4', id + '.mp4?x=1']) assert.equal(videoUrl(bad), null, String(bad));
+  assert.equal(embedUrl('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'), 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  assert.equal(embedUrl('https://player.vimeo.com/video/123456'), 'https://player.vimeo.com/video/123456');
+  for (const bad of ['https://evil.example/embed/dQw4w9WgXcQ', 'http://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'javascript:alert(1)',
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"onload="x', 'https://player.vimeo.com/video/abc', null])
+    assert.equal(embedUrl(bad), null, String(bad));
+});
+
+test('Danh sách video của bài bỏ mục không hợp lệ; nhãn Video chỉ hiện khi có video', () => {
+  const id = '8675eeca-4cc7-4970-b5bd-3d16f02b52ab';
+  const items = videoItems({videos: [
+    {kind: 'file', id: id + '.mp4'}, {kind: 'file', id: 'bad.mp4'},
+    {kind: 'link', url: 'https://youtu.be/dQw4w9WgXcQ', embed: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'},
+    {kind: 'link', url: 'https://x.example', embed: 'https://evil.example/x'}, null
+  ]});
+  assert.deepEqual(items.map(i => i.kind), ['file', 'link']);
+  assert.deepEqual(videoItems({}), []);
+  assert.deepEqual(videoItems(null), []);
+  assert.equal(metaText({date: '2026-11-13', category: 'Tin tức', videoCount: 2}), '13.11.2026 · Tin tức · ▶ Video');
+  assert.equal(metaText({date: '2026-11-13', category: 'Tin tức', videoCount: 0}), '13.11.2026 · Tin tức');
+});
+
+test('Kiểm tra nhanh liên kết video ở trình duyệt', () => {
+  for (const ok of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://youtu.be/dQw4w9WgXcQ', 'https://vimeo.com/123456'])
+    assert.equal(looksLikeVideoLink(ok), true, ok);
+  for (const bad of ['', 'youtube.com/watch?v=x', 'http://youtu.be/dQw4w9WgXcQ', 'https://evil.example/a.mp4', 'javascript:alert(1)'])
+    assert.equal(looksLikeVideoLink(bad), false, bad);
 });

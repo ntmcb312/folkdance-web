@@ -49,6 +49,7 @@
       <p id="news-detail-meta" class="news-meta"></p>
       <figure id="news-detail-figure" hidden></figure>
       <div id="news-detail-body" class="news-detail-body"></div>
+      <div id="news-detail-videos" class="news-detail-videos" hidden></div>
     </article>
 
     <details id="news-admin" class="news-admin" hidden>
@@ -63,6 +64,11 @@
         <div class="field"><label for="news-image">Ảnh minh họa (JPG / PNG / WebP — tự động nén cho nhẹ)</label>
           <input id="news-image" type="file" accept="image/jpeg,image/png,image/webp">
           <div id="news-image-preview-box" class="news-image-preview" hidden><img id="news-image-preview" alt="Xem trước ảnh minh họa"><button id="news-remove-image" class="mini remove" type="button" hidden>Bỏ ảnh</button></div>
+        </div>
+        <div class="field"><label for="news-video-file">Video đính kèm (tối đa 4): tệp MP4 / WebM ≤ 500 MB, hoặc liên kết YouTube / Vimeo</label>
+          <input id="news-video-file" type="file" accept="video/mp4,video/webm">
+          <div class="news-video-link"><input id="news-video-url" type="url" inputmode="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=…" aria-label="Liên kết video YouTube hoặc Vimeo"><button id="news-video-add-link" class="btn secondary" type="button">Thêm liên kết</button></div>
+          <ul id="news-video-list" class="news-video-list" hidden></ul>
         </div>
         <div class="field"><label for="news-content">Nội dung (văn bản; xuống dòng để tách đoạn)</label><textarea id="news-content" rows="10" required maxlength="20000" placeholder="Nhập nội dung bài viết…"></textarea></div>
         <label class="check"><input id="news-rights" type="checkbox"> Tôi có quyền đăng nội dung và hình ảnh này, và đã có sự đồng ý phù hợp đối với hình ảnh học sinh.</label>

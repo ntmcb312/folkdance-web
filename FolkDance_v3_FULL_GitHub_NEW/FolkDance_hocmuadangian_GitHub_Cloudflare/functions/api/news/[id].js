@@ -1,6 +1,6 @@
 import {apiJson, requireBucket} from '../../../src/video-api.mjs';
 import {
-  validPostId, validImageId, postKey, imageKey, guardAdmin, readJson, validatePostInput, savePost, JSON_HEADERS
+  validPostId, validImageId, postKey, imageKey, videoKey, videoFileIds, guardAdmin, readJson, validatePostInput, savePost, JSON_HEADERS
 } from '../../../src/news-api.mjs';
 
 // Công khai: đọc một bài đầy đủ.
@@ -34,6 +34,11 @@ export async function onRequestPut({request, env, params}) {
     const {imageId} = checked.value;
     if (imageId && imageId !== existing.imageId && !(await env.VIDEO_BUCKET.head(imageKey(imageId))))
       return apiJson({error: 'Không tìm thấy ảnh đã tải lên. Hãy chọn ảnh và thử lại.'}, 409);
+    const before = videoFileIds(existing);
+    const added = videoFileIds(checked.value).filter(id => !before.includes(id));
+    for (const id of added)
+      if (!(await env.VIDEO_BUCKET.head(videoKey(id))))
+        return apiJson({error: 'Không tìm thấy video đã tải lên. Hãy tải lại video và thử lại.'}, 409);
     const post = {
       ...existing, ...checked.value, id: params.id,
       createdAt: existing.createdAt, updatedAt: new Date().toISOString()
@@ -43,6 +48,11 @@ export async function onRequestPut({request, env, params}) {
       try { await env.VIDEO_BUCKET.delete(imageKey(existing.imageId)); }
       catch (e) { console.error('News old image cleanup:', e); }
     }
+    const removed = before.filter(id => !videoFileIds(post).includes(id));
+    if (removed.length) {
+      try { await env.VIDEO_BUCKET.delete(removed.map(videoKey)); }
+      catch (e) { console.error('News old video cleanup:', e); }
+    }
     return apiJson({ok: true, post});
   } catch (e) {
     console.error('News update:', e);
@@ -50,7 +60,7 @@ export async function onRequestPut({request, env, params}) {
   }
 }
 
-// Chỉ giáo viên: xóa bài và ảnh kèm theo.
+// Chỉ giáo viên: xóa bài cùng ảnh và video đã tải lên kèm theo.
 export async function onRequestDelete({request, env, params}) {
   const denied = await guardAdmin(env, request);
   if (denied) return denied;
@@ -61,6 +71,7 @@ export async function onRequestDelete({request, env, params}) {
     const existing = await obj.json();
     const keys = [postKey(params.id)];
     if (validImageId(existing.imageId)) keys.push(imageKey(existing.imageId));
+    keys.push(...videoFileIds(existing).map(videoKey));
     await env.VIDEO_BUCKET.delete(keys);
     return apiJson({ok: true});
   } catch (e) {

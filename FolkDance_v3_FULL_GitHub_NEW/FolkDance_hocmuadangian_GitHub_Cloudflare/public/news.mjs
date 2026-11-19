@@ -4,6 +4,12 @@
 
 const IMAGE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:jpg|png|webp)$/i;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const VIDEO_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:mp4|webm)$/i;
+const EMBED_RE = /^https:\/\/(?:www\.youtube-nocookie\.com\/embed\/[\w-]{11}|player\.vimeo\.com\/video\/\d+)$/;
+const VIDEO_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtu.be', 'vimeo.com', 'www.vimeo.com', 'player.vimeo.com'];
+const VIDEO_TYPES = ['video/mp4', 'video/webm'];
+const VIDEO_LIMIT = 500 * 1024 * 1024;        // trùng giới hạn tải video của máy chủ
+const MAX_VIDEOS = 4;
 const IMAGE_UPLOAD_LIMIT = 5 * 1024 * 1024;   // trùng giới hạn của máy chủ
 const IMAGE_INPUT_LIMIT = 30 * 1024 * 1024;   // ảnh gốc từ điện thoại có thể lớn; sẽ được nén lại
 const IMAGE_MAX_SIDE = 1600;
@@ -29,7 +35,31 @@ export function layoutNews(posts, {highlights = HIGHLIGHT_COUNT} = {}) {
   return {featured: list[0] || null, highlights: list.slice(1, 1 + highlights), rest: list.slice(1 + highlights)};
 }
 export function metaText(post) {
-  return [formatNewsDate(post?.date), post?.category].filter(Boolean).join(' · ');
+  return [formatNewsDate(post?.date), post?.category, post?.videoCount > 0 ? '▶ Video' : ''].filter(Boolean).join(' · ');
+}
+/** Đường dẫn phát tệp video đã tải lên; mã không hợp lệ trả null. */
+export function videoUrl(id) {
+  return typeof id === 'string' && VIDEO_ID_RE.test(id) ? '/api/news/video/' + encodeURIComponent(id) : null;
+}
+/** Chỉ cho nhúng YouTube (nocookie) hoặc Vimeo, đúng khuôn địa chỉ; mọi địa chỉ khác bị bỏ. */
+export function embedUrl(value) {
+  return typeof value === 'string' && EMBED_RE.test(value) ? value : null;
+}
+/** Danh sách video hợp lệ của bài để hiển thị: {kind:'file', src} hoặc {kind:'link', src, href}. */
+export function videoItems(post) {
+  const out = [];
+  for (const item of Array.isArray(post?.videos) ? post.videos : []) {
+    if (item?.kind === 'file' && videoUrl(item.id)) out.push({kind: 'file', src: videoUrl(item.id)});
+    else if (item?.kind === 'link' && embedUrl(item.embed)) out.push({kind: 'link', src: item.embed, href: typeof item.url === 'string' ? item.url : ''});
+  }
+  return out;
+}
+/** Kiểm tra nhanh liên kết YouTube/Vimeo ở trình duyệt; máy chủ vẫn kiểm tra lại. */
+export function looksLikeVideoLink(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return url.protocol === 'https:' && VIDEO_HOSTS.includes(url.hostname.toLowerCase());
+  } catch { return false; }
 }
 
 /** Nén ảnh về cạnh dài ≤ 1600 px (JPEG) để tải nhanh và tiết kiệm R2. Nếu không nén được thì dùng ảnh gốc khi ≤ 5 MB. */
@@ -59,7 +89,7 @@ async function prepareImage(file) {
   return file;
 }
 
-export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message => window.confirm(message)}) {
+export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, confirmFn = message => window.confirm(message)}) {
   const $ = id => document.getElementById(id);
   if (!$('page-news')) return {load: async () => {}, render: () => {}};
 
@@ -70,6 +100,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
   let pendingImage = null;           // tệp ảnh mới do giáo viên chọn
   let removeImage = false;
   let previewUrl = null;
+  let videoDraft = [];               // video đính kèm trong khung đăng bài: tệp đã có / tệp chờ tải / liên kết
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -93,7 +124,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
     } else {
       box.classList.add('no-image');
       box.setAttribute('aria-hidden', 'true');
-      box.textContent = '✳';
+      box.textContent = post.videoCount > 0 ? '▶' : '✳';
     }
     return box;
   }
@@ -119,6 +150,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
       $('news-detail-meta').textContent = '';
       $('news-detail-figure').replaceChildren();
       $('news-detail-body').replaceChildren();
+      $('news-detail-videos').replaceChildren(); // cũng dừng video đang phát
     }
     window.scrollTo(0, 0);
   }
@@ -198,6 +230,30 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
     render();
   }
 
+  function renderDetailVideos(post) {
+    const root = $('news-detail-videos');
+    root.replaceChildren();
+    for (const item of videoItems(post)) {
+      const figure = el('figure', 'news-video');
+      if (item.kind === 'file') {
+        const video = document.createElement('video');
+        video.controls = true; video.preload = 'metadata'; video.playsInline = true;
+        video.src = item.src;
+        figure.append(video);
+      } else {
+        const frame = document.createElement('iframe');
+        frame.src = item.src; frame.title = 'Video: ' + post.title; frame.loading = 'lazy';
+        frame.allow = 'encrypted-media; picture-in-picture; fullscreen';
+        frame.referrerPolicy = 'strict-origin-when-cross-origin'; frame.allowFullscreen = true;
+        const box = el('div', 'news-embed');
+        box.append(frame);
+        figure.append(box);
+      }
+      root.append(figure);
+    }
+    root.hidden = !root.childElementCount;
+  }
+
   async function open(id) {
     try {
       const post = await api('/api/news/' + encodeURIComponent(id));
@@ -214,6 +270,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
         figure.append(img);
       }
       $('news-detail-body').replaceChildren(...splitParagraphs(post.content).map(text => el('p', '', text)));
+      renderDetailVideos(post);
       renderAdminState();
       showView('detail');
     } catch (error) {
@@ -237,6 +294,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
   function resetForm() {
     form.reset();
     editing = null; pendingImage = null; removeImage = false;
+    videoDraft = []; renderVideoDraft();
     clearPreview();
     $('news-date').value = today();
     $('news-form-heading').textContent = 'Đăng bài mới';
@@ -272,6 +330,45 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
   });
   $('news-cancel-edit').addEventListener('click', resetForm);
 
+  // ---------- Video đính kèm trong khung đăng bài ----------
+  function renderVideoDraft() {
+    const list = $('news-video-list');
+    list.replaceChildren();
+    videoDraft.forEach((item, index) => {
+      const label = item.kind === 'pending' ? `${item.file.name} (${(item.file.size / 1048576).toFixed(1)} MB · chờ tải lên)`
+        : item.kind === 'file' ? 'Video đã tải lên' : item.url;
+      const row = el('li', 'news-video-row');
+      row.append(el('span', 'news-video-name', (item.kind === 'link' ? '🔗 ' : '▶ ') + label));
+      const remove = button('mini remove', 'Bỏ', () => { videoDraft.splice(index, 1); renderVideoDraft(); });
+      remove.setAttribute('aria-label', 'Bỏ video: ' + label);
+      row.append(remove);
+      list.append(row);
+    });
+    list.hidden = !videoDraft.length;
+  }
+  function addVideoDraft(item) {
+    if (videoDraft.length >= MAX_VIDEOS) { toast(`Mỗi bài chỉ đính kèm tối đa ${MAX_VIDEOS} video.`, true); return false; }
+    videoDraft.push(item);
+    renderVideoDraft();
+    return true;
+  }
+  $('news-video-file').addEventListener('change', () => {
+    const file = $('news-video-file').files?.[0];
+    $('news-video-file').value = '';
+    if (!file) return;
+    if (!uploadVideo) return toast('Chưa bật tải video lên.', true);
+    if (!VIDEO_TYPES.includes(file.type)) return toast('Chỉ nhận video MP4 hoặc WebM.', true);
+    if (file.size < 1 || file.size > VIDEO_LIMIT) return toast('Mỗi video tối đa 500 MB.', true);
+    addVideoDraft({kind: 'pending', file});
+  });
+  $('news-video-add-link').addEventListener('click', () => {
+    const input = $('news-video-url');
+    const value = input.value.trim();
+    if (!value) return;
+    if (!looksLikeVideoLink(value)) return toast('Chỉ nhận liên kết https của YouTube hoặc Vimeo.', true);
+    if (addVideoDraft({kind: 'link', url: value})) input.value = '';
+  });
+
   $('news-edit').addEventListener('click', () => {
     if (!current || !isAdmin()) return;
     resetForm();
@@ -280,6 +377,8 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
     $('news-category').value = current.category;
     $('news-date').value = current.date;
     $('news-content').value = current.content;
+    videoDraft = (current.videos || []).map(v => v.kind === 'file' ? {kind: 'file', id: v.id} : {kind: 'link', url: v.url});
+    renderVideoDraft();
     $('news-form-heading').textContent = 'Sửa bài viết';
     $('news-submit').textContent = 'Lưu thay đổi';
     $('news-cancel-edit').hidden = false;
@@ -291,7 +390,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
 
   $('news-delete').addEventListener('click', async () => {
     if (!current || !isAdmin()) return;
-    if (!confirmFn(`Xóa vĩnh viễn bài viết “${current.title}” và ảnh kèm theo?`)) return;
+    if (!confirmFn(`Xóa vĩnh viễn bài viết “${current.title}” cùng ảnh và video kèm theo?`)) return;
     try {
       await api('/api/news/' + encodeURIComponent(current.id), {method: 'DELETE', headers: authHeaders()});
       if (editing?.id === current.id) resetForm();
@@ -315,6 +414,7 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
     };
     submit.disabled = true;
     let uploadedId = null;
+    const uploadedVideos = [];
     try {
       if (pendingImage) {
         setStatus('Đang xử lý ảnh…');
@@ -325,6 +425,19 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
         payload.imageId = uploadedId;
       } else if (editing) {
         payload.imageId = removeImage ? null : editing.imageId;
+      }
+      const total = videoDraft.filter(item => item.kind === 'pending').length;
+      let done = 0;
+      payload.videos = [];
+      for (const item of videoDraft) {
+        if (item.kind === 'pending') {
+          done++;
+          const prefix = total > 1 ? `Video ${done}/${total}: ` : '';
+          const result = await uploadVideo(item.file, text => setStatus(prefix + text));
+          uploadedVideos.push(result.id);
+          payload.videos.push({kind: 'file', id: result.id});
+        } else if (item.kind === 'file') payload.videos.push({kind: 'file', id: item.id});
+        else payload.videos.push({kind: 'link', url: item.url});
       }
       setStatus(editing ? 'Đang lưu thay đổi…' : 'Đang đăng bài…');
       const headers = authHeaders({'Content-Type': 'application/json'});
@@ -344,6 +457,9 @@ export function initNews({api, authHeaders, isAdmin, toast, confirmFn = message 
       toast(error.message, true);
       if (uploadedId) { // tránh để lại ảnh mồ côi trong R2
         try { await api('/api/news/image/' + encodeURIComponent(uploadedId), {method: 'DELETE', headers: authHeaders()}); } catch { /* bỏ qua */ }
+      }
+      for (const id of uploadedVideos) { // tránh để lại video mồ côi trong R2
+        try { await api('/api/news/video/' + encodeURIComponent(id), {method: 'DELETE', headers: authHeaders()}); } catch { /* bỏ qua */ }
       }
     } finally {
       submit.disabled = false;

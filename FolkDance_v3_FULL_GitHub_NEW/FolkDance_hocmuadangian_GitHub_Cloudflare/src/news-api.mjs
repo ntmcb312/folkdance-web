@@ -2,9 +2,12 @@
 // Ai cũng đọc được; chỉ giáo viên (mật khẩu quản trị) được đăng, sửa, xóa bài và tải ảnh.
 // Nội dung là VĂN BẢN THUẦN (không HTML) để giao diện hiển thị bằng textContent, tránh XSS.
 import {apiJson, requireBucket, checkAdmin, sameOrigin} from './video-api.mjs';
+import {internetVideoDetails} from './link-api.mjs';
 
 export const POST_PREFIX = 'news/posts/';
 export const IMAGE_PREFIX = 'news/images/';
+export const VIDEO_PREFIX = 'news/videos/';
+export const MAX_VIDEOS = 4;
 export const CATEGORIES = ['Hoạt động nhà trường', 'Tin tức', 'Hoạt động văn nghệ', 'Thành tích'];
 export const DEFAULT_CATEGORY = CATEGORIES[0];
 export const TITLE_MAX = 150;
@@ -22,6 +25,8 @@ export const POST_ID_RE = new RegExp('^' + UUID + '$', 'i');
 export const IMAGE_ID_RE = new RegExp('^' + UUID + '\\.(?:jpg|png|webp)$', 'i');
 export const IMAGE_TYPES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'};
 export const IMAGE_MIME = {jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp'};
+export const VIDEO_ID_RE = new RegExp('^' + UUID + '\\.(?:mp4|webm)$', 'i');
+export const VIDEO_MIME = {mp4: 'video/mp4', webm: 'video/webm'};
 
 const encoder = new TextEncoder();
 
@@ -29,6 +34,11 @@ export const validPostId = id => typeof id === 'string' && POST_ID_RE.test(id);
 export const validImageId = id => typeof id === 'string' && IMAGE_ID_RE.test(id);
 export const postKey = id => POST_PREFIX + id + '.json';
 export const imageKey = id => IMAGE_PREFIX + id;
+export const validVideoId = id => typeof id === 'string' && VIDEO_ID_RE.test(id);
+export const videoKey = id => VIDEO_PREFIX + id;
+/** Mã các tệp video đã tải lên R2 của một bài (bỏ qua liên kết YouTube/Vimeo). */
+export const videoFileIds = post => (Array.isArray(post?.videos) ? post.videos : [])
+  .filter(v => v?.kind === 'file' && validVideoId(v.id)).map(v => v.id);
 
 /** Chỉ cho ảnh JPEG/PNG/WebP thật, kiểm tra bằng "chữ ký" đầu tệp chứ không tin Content-Type. */
 export function sniffImage(bytes) {
@@ -83,6 +93,30 @@ export function todayVN(now = Date.now()) {
 }
 
 /**
+ * Danh sách video đính kèm: tối đa 4, mỗi mục là tệp đã tải lên {kind:'file', id} hoặc liên kết
+ * YouTube/Vimeo {kind:'link', url}. Liên kết được chuẩn hóa và máy chủ tự tạo địa chỉ nhúng; không tin địa chỉ do client gửi.
+ */
+export function validateVideos(input) {
+  if (!Array.isArray(input)) return {error: 'Danh sách video không hợp lệ.'};
+  if (input.length > MAX_VIDEOS) return {error: `Mỗi bài chỉ đính kèm tối đa ${MAX_VIDEOS} video.`};
+  const out = [], seen = new Set();
+  for (const item of input) {
+    let entry = null;
+    if (item && item.kind === 'file' && validVideoId(item.id)) entry = {kind: 'file', id: item.id.toLowerCase()};
+    else if (item && item.kind === 'link') {
+      const details = internetVideoDetails(item.url);
+      if (!details) return {error: 'Chỉ nhận liên kết video YouTube hoặc Vimeo (https).'};
+      entry = {kind: 'link', url: details.url, embed: details.embed};
+    } else return {error: 'Video đính kèm không hợp lệ.'};
+    const key = entry.kind + ':' + (entry.id || entry.embed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+  }
+  return {value: out};
+}
+
+/**
  * Kiểm tra dữ liệu bài viết do giáo viên gửi.
  * `existing` (khi sửa) cho phép bỏ trống trường để giữ giá trị cũ; riêng imageId: vắng mặt = giữ ảnh,
  * null = gỡ ảnh, chuỗi hợp lệ = đổi ảnh.
@@ -102,7 +136,16 @@ export function validatePostInput(data, existing = null) {
   else if (data.imageId === null || data.imageId === '') imageId = null;
   else if (validImageId(data.imageId)) imageId = data.imageId.toLowerCase();
   else return {error: 'Mã ảnh không hợp lệ.'};
-  return {value: {title, content, category, date, imageId}};
+  let videos;
+  if (!('videos' in data)) {
+    const kept = validateVideos(Array.isArray(existing?.videos) ? existing.videos : []);
+    videos = kept.value || [];
+  } else {
+    const checked = validateVideos(data.videos ?? []);
+    if (checked.error) return {error: checked.error};
+    videos = checked.value;
+  }
+  return {value: {title, content, category, date, imageId, videos}};
 }
 
 export function summaryOf(content, max = SUMMARY_MAX) {
@@ -118,7 +161,8 @@ export function summaryOf(content, max = SUMMARY_MAX) {
 export function metadataFor(post) {
   const meta = {
     title: post.title, category: post.category, date: post.date,
-    summary: summaryOf(post.content), imageId: post.imageId || '', createdAt: post.createdAt
+    summary: summaryOf(post.content), imageId: post.imageId || '', createdAt: post.createdAt,
+    videoCount: String(Array.isArray(post.videos) ? post.videos.length : 0)
   };
   const size = m => Object.entries(m).reduce((n, [k, v]) => n + encoder.encode(k).length + encoder.encode(String(v)).length, 0);
   while (size(meta) > METADATA_BUDGET && meta.summary.length > 20)
@@ -135,7 +179,8 @@ export function listItem(id, meta = {}, uploaded = null) {
     date: meta.date || (uploaded?.toISOString?.() || '').slice(0, 10),
     summary: meta.summary || '',
     imageId: validImageId(meta.imageId) ? meta.imageId : null,
-    createdAt: meta.createdAt || uploaded?.toISOString?.() || null
+    createdAt: meta.createdAt || uploaded?.toISOString?.() || null,
+    videoCount: Math.min(MAX_VIDEOS, Math.max(0, parseInt(meta.videoCount, 10) || 0))
   };
 }
 /** Mới nhất trước: theo ngày đăng, rồi theo thời điểm tạo. */

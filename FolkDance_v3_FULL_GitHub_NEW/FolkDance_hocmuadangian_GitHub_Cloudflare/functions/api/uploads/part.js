@@ -1,6 +1,6 @@
 import {apiJson,checkAdmin,requireBucket,sameOrigin} from '../../../src/video-api.mjs';
 const PART_BYTES=8*1024*1024;
-const KEY_RE=/^(?:samples\/[0-9a-f-]{36}\.(?:mp4|webm)|sessions\/videos\/[0-9a-f-]{36}\.(?:mp4|webm))$/i;
+const KEY_RE=/^(?:samples\/[0-9a-f-]{36}\.(?:mp4|webm)|sessions\/videos\/[0-9a-f-]{36}\.(?:mp4|webm)|news\/videos\/[0-9a-f-]{36}\.(?:mp4|webm))$/i;
 export async function onRequestPut({request,env}){
  const missing=requireBucket(env);if(missing)return missing;
  if(!sameOrigin(request))return apiJson({error:'Nguồn tải video không được phép.'},403);
