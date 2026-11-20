@@ -61,3 +61,5 @@
 [ ] Kết thúc: báo cáo "Luyện tập camera nhóm N người", có độ đồng đều, độ khớp nhịp, biểu đồ, xem lại được video đã ghi.
 [ ] 1 người: báo cáo "Luyện tập camera", không ghi "Cả nhóm".
 [ ] Đo tốc độ trên máy tính và điện thoại thật với 3–4 người (không bị đơ).
+[ ] Bài chỉ có video (không có ảnh minh họa): danh sách tin hiện ảnh nền lấy từ video kèm nút ▶; bài YouTube hiện ảnh thu nhỏ YouTube.
+[ ] Bài cũ chưa có ảnh bìa: giáo viên bấm Sửa → Lưu thì có ảnh bìa.

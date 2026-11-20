@@ -40,6 +40,29 @@ export const videoKey = id => VIDEO_PREFIX + id;
 /** Mã các tệp video đã tải lên R2 của một bài (bỏ qua liên kết YouTube/Vimeo). */
 export const videoFileIds = post => (Array.isArray(post?.videos) ? post.videos : [])
   .filter(v => v?.kind === 'file' && validVideoId(v.id)).map(v => v.id);
+/** Ảnh bìa (khung hình chụp từ video tải lên) của các video trong bài. */
+export const posterIds = post => (Array.isArray(post?.videos) ? post.videos : [])
+  .filter(v => v?.kind === 'file' && validImageId(v.posterId)).map(v => v.posterId);
+/** Mã video YouTube từ địa chỉ nhúng đã chuẩn hóa (để lấy ảnh thu nhỏ). */
+export const youtubeIdOf = embed => /^https:\/\/www\.youtube-nocookie\.com\/embed\/([\w-]{11})$/.exec(String(embed || ''))?.[1] || null;
+/**
+ * Ảnh nền cho bài KHÔNG có ảnh minh họa, lấy từ video đầu tiên:
+ * "poster:<ảnh bìa>" | "yt:<mã YouTube>" | "file:<mã video>" (trình duyệt tự hiện khung hình đầu).
+ */
+export function videoThumbFor(post) {
+  for (const v of Array.isArray(post?.videos) ? post.videos : []) {
+    if (v?.kind === 'file' && validImageId(v.posterId)) return 'poster:' + v.posterId;
+    if (v?.kind === 'file' && validVideoId(v.id)) return 'file:' + v.id;
+    if (v?.kind === 'link' && youtubeIdOf(v.embed)) return 'yt:' + youtubeIdOf(v.embed);
+  }
+  return '';
+}
+export function validVideoThumb(value) {
+  const m = /^(poster|file|yt):(.+)$/.exec(String(value || ''));
+  if (!m) return null;
+  const ok = m[1] === 'poster' ? validImageId(m[2]) : m[1] === 'file' ? validVideoId(m[2]) : /^[\w-]{11}$/.test(m[2]);
+  return ok ? m[1] + ':' + m[2] : null;
+}
 
 /** Chỉ cho ảnh JPEG/PNG/WebP thật, kiểm tra bằng "chữ ký" đầu tệp chứ không tin Content-Type. */
 export function sniffImage(bytes) {
@@ -103,7 +126,13 @@ export function validateVideos(input) {
   const out = [], seen = new Set();
   for (const item of input) {
     let entry = null;
-    if (item && item.kind === 'file' && validVideoId(item.id)) entry = {kind: 'file', id: item.id.toLowerCase()};
+    if (item && item.kind === 'file' && validVideoId(item.id)) {
+      entry = {kind: 'file', id: item.id.toLowerCase()};
+      if (item.posterId !== undefined && item.posterId !== null && item.posterId !== '') {
+        if (!validImageId(item.posterId)) return {error: 'Mã ảnh bìa video không hợp lệ.'};
+        entry.posterId = item.posterId.toLowerCase();
+      }
+    }
     else if (item && item.kind === 'link') {
       const details = internetVideoDetails(item.url);
       if (!details) return {error: 'Chỉ nhận liên kết video YouTube hoặc Vimeo (https).'};
@@ -163,7 +192,8 @@ export function metadataFor(post) {
   const meta = {
     title: post.title, category: post.category, date: post.date,
     summary: summaryOf(post.content), imageId: post.imageId || '', createdAt: post.createdAt,
-    videoCount: String(Array.isArray(post.videos) ? post.videos.length : 0)
+    videoCount: String(Array.isArray(post.videos) ? post.videos.length : 0),
+    videoThumb: videoThumbFor(post)
   };
   const size = m => Object.entries(m).reduce((n, [k, v]) => n + encoder.encode(k).length + encoder.encode(String(v)).length, 0);
   while (size(meta) > METADATA_BUDGET && meta.summary.length > 20)
@@ -181,7 +211,8 @@ export function listItem(id, meta = {}, uploaded = null) {
     summary: meta.summary || '',
     imageId: validImageId(meta.imageId) ? meta.imageId : null,
     createdAt: meta.createdAt || uploaded?.toISOString?.() || null,
-    videoCount: Math.min(MAX_VIDEOS, Math.max(0, parseInt(meta.videoCount, 10) || 0))
+    videoCount: Math.min(MAX_VIDEOS, Math.max(0, parseInt(meta.videoCount, 10) || 0)),
+    videoThumb: validVideoThumb(meta.videoThumb)
   };
 }
 /** Mới nhất trước: theo ngày đăng, rồi theo thời điểm tạo. */

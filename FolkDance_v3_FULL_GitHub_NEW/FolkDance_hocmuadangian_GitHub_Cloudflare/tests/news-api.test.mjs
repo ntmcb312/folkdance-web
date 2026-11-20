@@ -343,3 +343,43 @@ test('Chỉ giáo viên được dọn video mồ côi; tải video lên R2 dùn
   // Video mẫu của thư viện vẫn giữ giới hạn 500 MB
   assert.equal((await uploadsApi({env: e, request: up({action: 'create', kind: 'sample', title: 'Mẫu', type: 'video/mp4', size: 400 * MB})})).status, 201);
 });
+
+test('Ảnh nền cho bài chỉ có video: ảnh bìa, YouTube, hoặc khung hình đầu; bài cũ vẫn có', async () => {
+  const e = env();
+  await putVideo(e, vid(5) + '.mp4');
+  const poster = await uploadOk(e);
+  const withPoster = await publish(e, sample({title: 'Có ảnh bìa', date: '2026-11-03', videos: [{kind: 'file', id: vid(5) + '.mp4', posterId: poster}]}));
+  assert.equal(withPoster.videos[0].posterId, poster);
+  await publish(e, sample({title: 'YouTube', date: '2026-11-02', videos: [{kind: 'link', url: YT}]}));
+  // Bài cũ: lưu thẳng vào R2 không có videoThumb trong siêu dữ liệu (như bài đăng trước khi có tính năng)
+  await putVideo(e, vid(6) + '.mp4');
+  const oldId = '99999999-9999-4999-8999-999999999999';
+  await e.VIDEO_BUCKET.put('news/posts/' + oldId + '.json', JSON.stringify({id: oldId, ...sample({title: 'Bài cũ', date: '2026-11-01'}), videos: [{kind: 'file', id: vid(6) + '.mp4'}]}),
+    {customMetadata: {title: 'Bài cũ', category: 'Tin tức', date: '2026-11-01', summary: 'x', imageId: '', videoCount: '1'}});
+  const list = (await (await listNews({env: e, request: new Request(base)})).json()).posts;
+  const by = t => list.find(p => p.title === t).videoThumb;
+  assert.equal(by('Có ảnh bìa'), 'poster:' + poster);
+  assert.equal(by('YouTube'), 'yt:dQw4w9WgXcQ');
+  assert.equal(by('Bài cũ'), 'file:' + vid(6) + '.mp4');
+  // Ảnh bìa không tồn tại → 409; mã sai → 400
+  await putVideo(e, vid(7) + '.mp4');
+  assert.equal((await createNews({env: e, request: jsonReq(base, 'POST', sample({videos: [{kind: 'file', id: vid(7) + '.mp4', posterId: vid(8) + '.jpg'}]}))})).status, 409);
+  assert.equal((await createNews({env: e, request: jsonReq(base, 'POST', sample({videos: [{kind: 'file', id: vid(7) + '.mp4', posterId: '../x.jpg'}]}))})).status, 400);
+});
+
+test('Gỡ video hoặc xóa bài thì xóa luôn ảnh bìa; sửa bài thêm ảnh bìa cho video cũ', async () => {
+  const e = env();
+  await putVideo(e, vid(1) + '.mp4');
+  const post = await publish(e, sample({videos: [{kind: 'file', id: vid(1) + '.mp4'}]}));
+  const poster = await uploadOk(e);
+  const upd = await (await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', sample({videos: [{kind: 'file', id: vid(1) + '.mp4', posterId: poster}]}))})).json();
+  assert.equal(upd.post.videos[0].posterId, poster);
+  assert.ok(e.VIDEO_BUCKET.store.has('news/videos/' + vid(1) + '.mp4'), 'thêm ảnh bìa không được xóa video');
+  await updateNews({env: e, params: {id: post.id}, request: jsonReq(base + '/' + post.id, 'PUT', sample({videos: []}))});
+  assert.ok(!e.VIDEO_BUCKET.store.has('news/images/' + poster), 'gỡ video thì xóa ảnh bìa');
+  await putVideo(e, vid(2) + '.mp4');
+  const p2 = await uploadOk(e);
+  const again = await publish(e, sample({videos: [{kind: 'file', id: vid(2) + '.mp4', posterId: p2}]}));
+  await deleteNews({env: e, request: plainReq(base + '/' + again.id, 'DELETE'), params: {id: again.id}});
+  assert.ok(!e.VIDEO_BUCKET.store.has('news/images/' + p2));
+});

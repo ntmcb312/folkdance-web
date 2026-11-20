@@ -49,10 +49,54 @@ export function embedUrl(value) {
 export function videoItems(post) {
   const out = [];
   for (const item of Array.isArray(post?.videos) ? post.videos : []) {
-    if (item?.kind === 'file' && videoUrl(item.id)) out.push({kind: 'file', src: videoUrl(item.id)});
+    if (item?.kind === 'file' && videoUrl(item.id)) out.push({kind: 'file', src: videoUrl(item.id), poster: imageUrl(item.posterId)});
     else if (item?.kind === 'link' && embedUrl(item.embed)) out.push({kind: 'link', src: item.embed, href: typeof item.url === 'string' ? item.url : ''});
   }
   return out;
+}
+/**
+ * Ảnh nền của bài trong danh sách: ảnh minh họa; nếu không có thì lấy từ video đầu tiên
+ * (ảnh bìa đã chụp, ảnh thu nhỏ YouTube, hoặc khung hình đầu của video tải lên).
+ */
+export function thumbSource(post) {
+  const img = imageUrl(post?.imageId);
+  if (img) return {type: 'img', src: img, fromVideo: false};
+  const m = /^(poster|file|yt):(.+)$/.exec(String(post?.videoThumb || ''));
+  if (!m) return null;
+  if (m[1] === 'poster' && imageUrl(m[2])) return {type: 'img', src: imageUrl(m[2]), fromVideo: true};
+  if (m[1] === 'yt' && /^[\w-]{11}$/.test(m[2])) return {type: 'img', src: `https://i.ytimg.com/vi/${m[2]}/hqdefault.jpg`, fromVideo: true};
+  if (m[1] === 'file' && videoUrl(m[2])) return {type: 'video', src: videoUrl(m[2]) + '#t=0.5', fromVideo: true};
+  return null;
+}
+/** Chụp một khung hình (giây thứ 1 hoặc 10% thời lượng) làm ảnh bìa JPEG; không được thì trả null. */
+async function captureFrame(source) {
+  const video = document.createElement('video');
+  const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+  const wait = (event, ms) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('timeout')), ms);
+    video.addEventListener(event, () => { clearTimeout(timer); resolve(); }, {once: true});
+    video.addEventListener('error', () => { clearTimeout(timer); reject(Error('video')); }, {once: true});
+  });
+  try {
+    video.muted = true; video.playsInline = true; video.preload = 'auto';
+    const loaded = wait('loadeddata', 20000);
+    video.src = url;
+    await loaded;
+    const seeked = wait('seeked', 20000);
+    video.currentTime = Math.min(1, (Number.isFinite(video.duration) ? video.duration : 2) * .1);
+    await seeked;
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    const scale = Math.min(1, 1280 / Math.max(w, h)), canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .84));
+    return blob && blob.size > 0 && blob.size <= IMAGE_UPLOAD_LIMIT ? blob : null;
+  } catch { return null; }
+  finally {
+    if (typeof source !== 'string') URL.revokeObjectURL(url);
+    video.removeAttribute('src'); video.load();
+  }
 }
 /** Kiểm tra nhanh liên kết YouTube/Vimeo ở trình duyệt; máy chủ vẫn kiểm tra lại. */
 export function looksLikeVideoLink(value) {
@@ -116,11 +160,21 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
   };
   function thumb(post, className) {
     const box = el('span', 'news-thumb ' + className);
-    const url = imageUrl(post.imageId);
-    if (url) {
-      const img = document.createElement('img');
-      img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-      box.append(img);
+    const source = thumbSource(post);
+    if (source) {
+      if (source.type === 'img') {
+        const img = document.createElement('img');
+        img.src = source.src; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => { img.remove(); box.classList.add('no-image'); }, {once: true}); // ảnh ngoài lỗi: giữ nền hồng + nút ▶
+        box.append(img);
+      } else {
+        const video = document.createElement('video'); // bài cũ chưa có ảnh bìa: hiện khung hình đầu của video
+        video.muted = true; video.playsInline = true; video.preload = 'metadata'; video.src = source.src;
+        video.setAttribute('aria-hidden', 'true'); video.tabIndex = -1;
+        box.append(video);
+      }
+      if (source.fromVideo) box.append(el('span', 'news-play', '▶'));
     } else {
       box.classList.add('no-image');
       box.setAttribute('aria-hidden', 'true');
@@ -238,7 +292,8 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
       if (item.kind === 'file') {
         const video = document.createElement('video');
         video.controls = true; video.preload = 'metadata'; video.playsInline = true;
-        video.src = item.src;
+        if (item.poster) { video.poster = item.poster; video.src = item.src; }
+        else video.src = item.src + '#t=0.1'; // chưa có ảnh bìa: hiện khung hình đầu thay vì nền đen
         figure.append(video);
       } else {
         const frame = document.createElement('iframe');
@@ -377,7 +432,7 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
     $('news-category').value = current.category;
     $('news-date').value = current.date;
     $('news-content').value = current.content;
-    videoDraft = (current.videos || []).map(v => v.kind === 'file' ? {kind: 'file', id: v.id} : {kind: 'link', url: v.url});
+    videoDraft = (current.videos || []).map(v => v.kind === 'file' ? {kind: 'file', id: v.id, posterId: v.posterId || null} : {kind: 'link', url: v.url});
     renderVideoDraft();
     $('news-form-heading').textContent = 'Sửa bài viết';
     $('news-submit').textContent = 'Lưu thay đổi';
@@ -414,7 +469,17 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
     };
     submit.disabled = true;
     let uploadedId = null;
-    const uploadedVideos = [];
+    const uploadedVideos = [], uploadedPosters = [];
+    // Ảnh bìa là phần phụ: chụp/tải lỗi thì bỏ qua, không chặn việc đăng bài.
+    const uploadPoster = async source => {
+      try {
+        const blob = await captureFrame(source);
+        if (!blob) return null;
+        const up = await api('/api/news/image', {method: 'POST', headers: authHeaders({'Content-Type': 'image/jpeg'}), body: blob});
+        uploadedPosters.push(up.imageId);
+        return up.imageId;
+      } catch { return null; }
+    };
     try {
       if (pendingImage) {
         setStatus('Đang xử lý ảnh…');
@@ -433,10 +498,16 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
         if (item.kind === 'pending') {
           done++;
           const prefix = total > 1 ? `Video ${done}/${total}: ` : '';
+          setStatus(prefix + 'Đang tạo ảnh bìa video…');
+          const posterId = await uploadPoster(item.file);
           const result = await uploadVideo(item.file, text => setStatus(prefix + text));
           uploadedVideos.push(result.id);
-          payload.videos.push({kind: 'file', id: result.id});
-        } else if (item.kind === 'file') payload.videos.push({kind: 'file', id: item.id});
+          payload.videos.push({kind: 'file', id: result.id, ...(posterId ? {posterId} : {})});
+        } else if (item.kind === 'file') {
+          let posterId = item.posterId || null;
+          if (!posterId) { setStatus('Đang tạo ảnh bìa cho video đã đăng…'); posterId = await uploadPoster(videoUrl(item.id)); }
+          payload.videos.push({kind: 'file', id: item.id, ...(posterId ? {posterId} : {})});
+        }
         else payload.videos.push({kind: 'link', url: item.url});
       }
       setStatus(editing ? 'Đang lưu thay đổi…' : 'Đang đăng bài…');
@@ -457,6 +528,9 @@ export function initNews({api, authHeaders, isAdmin, toast, uploadVideo = null, 
       toast(error.message, true);
       if (uploadedId) { // tránh để lại ảnh mồ côi trong R2
         try { await api('/api/news/image/' + encodeURIComponent(uploadedId), {method: 'DELETE', headers: authHeaders()}); } catch { /* bỏ qua */ }
+      }
+      for (const id of uploadedPosters) { // ảnh bìa mồ côi
+        try { await api('/api/news/image/' + encodeURIComponent(id), {method: 'DELETE', headers: authHeaders()}); } catch { /* bỏ qua */ }
       }
       for (const id of uploadedVideos) { // tránh để lại video mồ côi trong R2
         try { await api('/api/news/video/' + encodeURIComponent(id), {method: 'DELETE', headers: authHeaders()}); } catch { /* bỏ qua */ }

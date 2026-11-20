@@ -1,6 +1,6 @@
 import {apiJson, requireBucket} from '../../../src/video-api.mjs';
 import {
-  POST_PREFIX, POST_ID_RE, CATEGORIES, MAX_LIST, imageKey, videoKey, videoFileIds, guardAdmin, readJson,
+  POST_PREFIX, POST_ID_RE, CATEGORIES, MAX_LIST, imageKey, videoKey, videoFileIds, posterIds, videoThumbFor, postKey, guardAdmin, readJson,
   validatePostInput, listItem, compareNews, savePost
 } from '../../../src/news-api.mjs';
 
@@ -25,6 +25,12 @@ export async function onRequestGet({env}) {
       }
       cursor = result.truncated ? result.cursor : undefined;
     } while (cursor && posts.length < MAX_LIST);
+    // Bài đăng trước khi có ảnh nền video: siêu dữ liệu chưa có videoThumb → đọc bài để tính (chỉ các bài này).
+    const missing = posts.filter(p => !p.imageId && p.videoCount > 0 && !p.videoThumb).slice(0, 30);
+    await Promise.all(missing.map(async p => {
+      try { const obj = await env.VIDEO_BUCKET.get(postKey(p.id)); if (obj) p.videoThumb = videoThumbFor(await obj.json()) || null; }
+      catch (e) { console.error('News thumb backfill:', e); }
+    }));
     posts.sort(compareNews);
     return apiJson({posts: posts.slice(0, MAX_LIST), categories: CATEGORIES});
   } catch (e) {
@@ -48,6 +54,9 @@ export async function onRequestPost({request, env}) {
     for (const id of videoFileIds(checked.value))
       if (!(await env.VIDEO_BUCKET.head(videoKey(id))))
         return apiJson({error: 'Không tìm thấy video đã tải lên. Hãy tải lại video và thử lại.'}, 409);
+    for (const id of posterIds(checked.value))
+      if (!(await env.VIDEO_BUCKET.head(imageKey(id))))
+        return apiJson({error: 'Không tìm thấy ảnh bìa video đã tải lên. Hãy thử lại.'}, 409);
     const now = new Date().toISOString();
     const post = {id: crypto.randomUUID(), ...checked.value, createdAt: now, updatedAt: now};
     await savePost(env, post);

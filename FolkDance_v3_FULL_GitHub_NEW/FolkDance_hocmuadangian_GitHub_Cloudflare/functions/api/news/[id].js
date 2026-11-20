@@ -1,6 +1,6 @@
 import {apiJson, requireBucket} from '../../../src/video-api.mjs';
 import {
-  validPostId, validImageId, postKey, imageKey, videoKey, videoFileIds, guardAdmin, readJson, validatePostInput, savePost, JSON_HEADERS
+  validPostId, validImageId, postKey, imageKey, videoKey, videoFileIds, posterIds, guardAdmin, readJson, validatePostInput, savePost, JSON_HEADERS
 } from '../../../src/news-api.mjs';
 
 // Công khai: đọc một bài đầy đủ.
@@ -39,6 +39,10 @@ export async function onRequestPut({request, env, params}) {
     for (const id of added)
       if (!(await env.VIDEO_BUCKET.head(videoKey(id))))
         return apiJson({error: 'Không tìm thấy video đã tải lên. Hãy tải lại video và thử lại.'}, 409);
+    const postersBefore = posterIds(existing);
+    for (const id of posterIds(checked.value).filter(id => !postersBefore.includes(id)))
+      if (!(await env.VIDEO_BUCKET.head(imageKey(id))))
+        return apiJson({error: 'Không tìm thấy ảnh bìa video đã tải lên. Hãy thử lại.'}, 409);
     const post = {
       ...existing, ...checked.value, id: params.id,
       createdAt: existing.createdAt, updatedAt: new Date().toISOString()
@@ -49,8 +53,9 @@ export async function onRequestPut({request, env, params}) {
       catch (e) { console.error('News old image cleanup:', e); }
     }
     const removed = before.filter(id => !videoFileIds(post).includes(id));
-    if (removed.length) {
-      try { await env.VIDEO_BUCKET.delete(removed.map(videoKey)); }
+    const removedPosters = postersBefore.filter(id => !posterIds(post).includes(id) && id !== post.imageId);
+    if (removed.length || removedPosters.length) {
+      try { await env.VIDEO_BUCKET.delete([...removed.map(videoKey), ...removedPosters.map(imageKey)]); }
       catch (e) { console.error('News old video cleanup:', e); }
     }
     return apiJson({ok: true, post});
@@ -71,7 +76,7 @@ export async function onRequestDelete({request, env, params}) {
     const existing = await obj.json();
     const keys = [postKey(params.id)];
     if (validImageId(existing.imageId)) keys.push(imageKey(existing.imageId));
-    keys.push(...videoFileIds(existing).map(videoKey));
+    keys.push(...videoFileIds(existing).map(videoKey), ...posterIds(existing).filter(id => id !== existing.imageId).map(imageKey));
     await env.VIDEO_BUCKET.delete(keys);
     return apiJson({ok: true});
   } catch (e) {

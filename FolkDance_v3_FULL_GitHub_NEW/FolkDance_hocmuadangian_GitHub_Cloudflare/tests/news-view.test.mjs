@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatNewsDate, splitParagraphs, imageUrl, layoutNews, metaText, videoUrl, embedUrl, videoItems, looksLikeVideoLink} from '../public/news.mjs';
+import {formatNewsDate, splitParagraphs, imageUrl, layoutNews, metaText, videoUrl, embedUrl, videoItems, looksLikeVideoLink, thumbSource} from '../public/news.mjs';
 
 test('Định dạng ngày dd.mm.yyyy; giá trị lạ trả về rỗng', () => {
   assert.equal(formatNewsDate('2026-11-13'), '13.11.2026');
@@ -73,4 +73,14 @@ test('Kiểm tra nhanh liên kết video ở trình duyệt', () => {
     assert.equal(looksLikeVideoLink(ok), true, ok);
   for (const bad of ['', 'youtube.com/watch?v=x', 'http://youtu.be/dQw4w9WgXcQ', 'https://evil.example/a.mp4', 'javascript:alert(1)'])
     assert.equal(looksLikeVideoLink(bad), false, bad);
+});
+
+test('Ảnh nền danh sách: ưu tiên ảnh minh họa, rồi tới ảnh từ video', () => {
+  const id = '8675eeca-4cc7-4970-b5bd-3d16f02b52ab';
+  assert.deepEqual(thumbSource({imageId: id + '.jpg', videoThumb: 'yt:dQw4w9WgXcQ'}), {type: 'img', src: '/api/news/image/' + id + '.jpg', fromVideo: false});
+  assert.equal(thumbSource({videoThumb: 'poster:' + id + '.jpg'}).src, '/api/news/image/' + id + '.jpg');
+  assert.equal(thumbSource({videoThumb: 'yt:dQw4w9WgXcQ'}).src, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+  assert.deepEqual(thumbSource({videoThumb: 'file:' + id + '.mp4'}), {type: 'video', src: '/api/news/video/' + id + '.mp4#t=0.5', fromVideo: true});
+  for (const bad of ['', 'yt:x', 'file:../a.mp4', 'poster:a.svg', 'evil:x', null]) assert.equal(thumbSource({videoThumb: bad}), null, String(bad));
+  assert.equal(thumbSource(null), null);
 });
