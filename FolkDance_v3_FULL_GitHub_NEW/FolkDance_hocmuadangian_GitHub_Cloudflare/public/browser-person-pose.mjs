@@ -3,7 +3,7 @@
  * EfficientDet-Lite0 is used here (NOT YOLO / ByteTrack). No server needed.
  * All poses are RAW measurements. Tracker does not fabricate missing people.
  */
-import {PersonTracks,personBoxes,expandedCrop,toSourceLandmarks} from './person-tracker.mjs';
+import {PersonTracks,personBoxes,expandedCrop,toSourceLandmarks,intersectionOverUnion} from './person-tracker.mjs';
 
 export const DETECTOR_MODEL='https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float32/1/efficientdet_lite0.tflite';
 const TASKS='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm';
@@ -112,7 +112,28 @@ export class BrowserPersonPose{
    trackConfidence.push({id:track.id,detection:track.score,coreReliable:quality.coreReliable,
      legReliable:quality.legReliable,uncertain:track.uncertain});
   }
-  return {poses,trackIds,trackBoxes,trackConfidence,
+  // Bộ phát hiện đôi khi bỏ sót người đứng xa/nhỏ. Nếu còn thiếu người, thử đo khung xương ở vị trí dự đoán
+  // của người vừa mất dấu. Chỉ nhận khi mô hình đo được rõ (≥ 7/12 khớp chính) và tâm thân người nằm trong hộp:
+  // đây là số đo thật, không bịa thêm người hay khớp.
+  let recoveredPeople=0;
+  if(poses.length<expectedCount){
+   const used=trackBoxes.slice();
+   const candidates=this.personTracks.missing(t).sort((a,b)=>b.hits-a.hits);
+   for(const tr of candidates){
+    if(poses.length>=expectedCount)break;
+    const dt=Math.max(0,t-tr.lastT),w0=tr.box.w;
+    const box={...tr.box,x:Math.min(1-w0,Math.max(0,tr.box.x+tr.vx*dt))};
+    if(used.some(b=>intersectionOverUnion(b,box)>.3))continue;
+    const roi=expandedCrop(box,{marginX:.24,marginY:.2});
+    if(roi.w<.05||roi.h<.10)continue;
+    const measured=this._readCrop(video,w,h,roi,640),q=poseEvidence(measured),c=bodyCenter(measured);
+    if(!measured||q.coreReliable<7||!c||c.x<box.x||c.x>box.x+box.w)continue;
+    this.personTracks.confirm(tr.id,box,t);
+    poses.push(measured);trackIds.push(tr.id);trackBoxes.push(box);used.push(box);recoveredPeople++;
+    trackConfidence.push({id:tr.id,detection:0,coreReliable:q.coreReliable,legReliable:q.legReliable,uncertain:false,recovered:true});
+   }
+  }
+  return {poses,trackIds,trackBoxes,trackConfidence,recoveredPeople,
    rawDetectedCount:detections.filter(x=>(x.categories||[]).some(c=>c.categoryName==='person')).length,
    acceptedBoxes:boxes.length,selectedBoxes:matched.selected.length,
    discardedBoxes:matched.suppressedCount,ambiguousMatches:matched.ambiguous,

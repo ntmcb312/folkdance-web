@@ -553,6 +553,7 @@ function finishCameraGroup(p){
   kind:'Phân tích nhóm',source:'camera',date:freshTime(),
   group:{...summary.group,model:'full',mode:'hybrid',method:'Camera trực tiếp · EfficientDet-Lite0 + Pose 33',...p.referenceInfo,
    extraPeopleFrames:p.frames.filter(f=>(f.acceptedBoxes??0)>n).length,
+   recoveredFrames:p.frames.filter(f=>(f.recoveredPeople||0)>0).length,
    discardedFrames:p.frames.filter(f=>(f.discardedBoxes||0)>0).length,
    ambiguousTrackFrames:p.frames.filter(f=>(f.ambiguousMatches||0)>0).length},
   flags:summary.flags,events:summary.events,timeline:summary.timeline,sync:CAMERA_SYNC,
@@ -613,6 +614,15 @@ function makeAdvice(report){
  }
  if(g.referenceCoverage!==undefined&&g.referenceCoverage<95){
   advice.push({title:'Kiểm tra thời lượng video mẫu',text:`Chỉ ${g.referenceCoverage}% khung video test có mốc video mẫu tương ứng. Hãy chọn hai đoạn có cùng động tác và thời gian bắt đầu để đánh giá chính xác hơn.`});
+ }
+ if(g.excluded&&g.coverage<85){
+  const x=g.excluded,top=[['count',x.count],['uncertain',x.uncertain],['joints',x.joints],['reference',x.reference]].sort((a,b)=>b[1]-a[1])[0];
+  const tips={
+   count:`Ở ${x.count} khung, AI không thấy đủ ${g.expectedCount} người (thường do người đứng xa, nhỏ trong khung, đứng che nhau hoặc lẫn màu với nền). Nên quay gần hơn để mỗi người cao khoảng một nửa khung hình, đủ sáng, dàn hàng không che nhau.`,
+   uncertain:`Ở ${x.uncertain} khung, AI chưa chắc đang bám đúng người (người mới bước vào, đứng sát hoặc đổi chỗ nhanh). Nên giữ khoảng cách giữa các bạn và để người không tham gia đứng ngoài khung hình.`,
+   joints:`Ở ${x.joints} khung, tay/chân bị che hoặc người mẫu quay nghiêng nên không đủ khớp để so sánh. Nên quay chính diện, không để tay chân ra ngoài khung hình; với đoạn quay lưng có thể xem bằng mắt thay vì chấm tự động.`,
+   reference:`Ở ${x.reference} khung không có khung mẫu tương ứng (người mẫu không rõ, hoặc đoạn này nằm ngoài video mẫu sau khi căn mốc thời gian).`};
+  if(top&&top[1]>0)advice.push({title:'Vì sao nhiều khung chưa được chấm',text:tips[top[0]]});
  }
  if(g.extraPeopleFrames>0){
   advice.push({title:'Camera thấy nhiều người hơn số đã chọn',text:`Ở ${g.extraPeopleFrames} khung, camera phát hiện thêm người ngoài số người đã chọn. AI ưu tiên giữ đúng những người đang theo dõi, nhưng nên để người không tham gia đứng ngoài khung hình.`});
@@ -708,6 +718,7 @@ $('group-form').addEventListener('submit',async event=>{
    group:{...summary.group,model,mode,method:mode==='hybrid'?'EfficientDet-Lite0 + cropped Pose 33':'Pose toàn cảnh',
     referenceSetting,...prepared.info,
     rawExtraFrames:frames.filter(f=>(f.rawDetectedCount??f.poses.length)>expectedCount).length,
+    recoveredFrames:frames.filter(f=>(f.recoveredPeople||0)>0).length,
     discardedFrames:frames.filter(f=>(f.discardedBoxes||0)>0).length,
     ambiguousTrackFrames:frames.filter(f=>(f.ambiguousMatches||0)>0).length},
    flags:summary.flags,events:summary.events,timeline:summary.timeline,sync,selfTest:identicalTest,
@@ -754,6 +765,12 @@ function refreshReportSummary(report){
  const trackingValue=Number.isFinite(g.trackingCoveragePct)?`${g.trackingCoveragePct}%`:'—';
  addMetric(tracking,'Tỷ lệ tracking',trackingValue);
  if(g.compareMode)addMetric(tracking,'So sánh với mẫu',describeComparison(g));
+ if(g.excluded&&Object.values(g.excluded).some(n=>n>0)){
+  const x=g.excluded,parts=[['thiếu người',x.count],['chưa chắc đúng người',x.uncertain],['thiếu khớp để so',x.joints],['thiếu khung mẫu',x.reference]].filter(p=>p[1]>0);
+  addMetric(tracking,'Khung không chấm được',parts.map(p=>`${p[0]} ${p[1]}`).join(' · '));
+  tracking.lastElementChild.querySelector('strong').className='smaller';
+ }
+ if(Number.isFinite(g.recoveredFrames)&&g.recoveredFrames>0)addMetric(tracking,'Khung AI tìm lại người bị bỏ sót',g.recoveredFrames);
  if(g.alignment==='dtw'){
   addMetric(tracking,'Lệch nhịp trung bình',Number.isFinite(g.meanLagSec)?lagText(g.meanLagSec):'—');
   addMetric(tracking,'Chính xác nếu không bù nhịp',g.strictAccuracy);
@@ -777,9 +794,12 @@ function updateReviewSyncButton(){
 }
 function setReport(report,file){latestReport=report;
  // Báo cáo cũ (chưa có dữ liệu biểu đồ): dựng lại từ khung xương đã lưu, chỉ để hiển thị.
- if(!Array.isArray(report.timeline)&&report.kind==='Phân tích nhóm'&&Array.isArray(report.frames)&&Array.isArray(report.referenceFrames)){
-  try{report.timeline=analyseGroup(report.frames,report.referenceFrames,{expectedCount:report.group?.expectedCount,threshold:REVIEW_THRESHOLD,
-   sync:report.sync,alignment:report.group?.alignment==='dtw'?'dtw':'time'}).timeline;}catch{report.timeline=[];}
+ if((!Array.isArray(report.timeline)||!report.group?.excluded)&&report.kind==='Phân tích nhóm'&&Array.isArray(report.frames)&&Array.isArray(report.referenceFrames)){
+  try{const re=analyseGroup(report.frames,report.referenceFrames,{expectedCount:report.group?.expectedCount,threshold:REVIEW_THRESHOLD,
+   sync:report.sync,alignment:report.group?.alignment==='dtw'?'dtw':'time'});
+   if(!Array.isArray(report.timeline))report.timeline=re.timeline;
+   if(report.group&&!report.group.excluded){report.group.excluded=re.group.excluded;report.advice=makeAdvice(report);}
+  }catch{if(!Array.isArray(report.timeline))report.timeline=[];}
  }
  reviewPlaybackLinked=report.kind==='Phân tích nhóm'&&['auto','manual'].includes(report.sync?.mode);
  updateReviewSyncButton();

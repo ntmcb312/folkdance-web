@@ -39,21 +39,42 @@ export function personBoxes(detections,width,height,{minScore=.27,minHeight=.15,
  * A track ID is provisional and never a student's identity.
  */
 export class PersonTracks{
- constructor({expected=2,ttl=1.2,maxTracks=12}={}){
-  this.expected=clamp(expected,1,4);this.ttl=ttl;this.maxTracks=maxTracks;
-  this.tracks=[];this.nextId=1;this.lastTime=null;
+ constructor({expected=2,ttl=1.2,maxTracks=12,reidSec=4}={}){
+  this.expected=clamp(expected,1,4);this.ttl=ttl;this.maxTracks=maxTracks;this.reidSec=reidSec;
+  this.tracks=[];this.lost=[];this.nextId=1;this.lastTime=null;this.step=0;this.revived=0;
  }
- reset(){this.tracks=[];this.nextId=1;this.lastTime=null;}
+ reset(){this.tracks=[];this.lost=[];this.nextId=1;this.lastTime=null;this.step=0;this.revived=0;}
+ /** Thời gian giữ một người đã mất dấu: dài hơn khi lấy mẫu thưa (vd. 1 khung/giây với video dài). */
+ currentTtl(){return Math.max(this.ttl,this.step*2.5);}
+ /** Người vừa mất dấu (chưa quá hạn) — để thử đo lại khi bộ phát hiện bỏ sót. */
+ missing(t){return this.tracks.filter(tr=>tr.lastT<t&&t-tr.lastT<=this.currentTtl()&&tr.hits>=2);}
+ /** Xác nhận lại một người đã được ĐO trực tiếp (khung xương rõ) ở vị trí dự đoán. */
+ confirm(id,box,t){const tr=this.tracks.find(x=>x.id===id);if(!tr)return false;tr.box=box;tr.lastT=t;tr.hits++;tr.active=true;return true;}
+ /** Người mới xuất hiện đúng chỗ một người vừa mất dấu (≤ 4 giây): coi là cùng người, giữ mã cũ. */
+ _revive(box,t){
+  let best=null,bestDist=Infinity;const c=center(box);
+  for(const l of this.lost){
+   const dt=t-l.lastT;if(dt>this.reidSec)continue;
+   const o=center(l.box),dist=Math.hypot(o.x-c.x,o.y-c.y);
+   const scaleErr=Math.abs(Math.log(Math.max(.0001,box.h)/Math.max(.0001,l.box.h)));
+   if(dist<Math.min(.16,.10+.02*dt)&&scaleErr<.45&&dist<bestDist){best=l;bestDist=dist;}
+  }
+  if(!best)return null;
+  this.lost=this.lost.filter(l=>l!==best);this.revived++;
+  return {...best,box,score:box.score,lastT:t,hits:Math.max(2,best.hits)+1,vx:0,vy:0,active:true};
+ }
  update(boxes,t,expected=this.expected,{preferIds=null}={}){
   if(!Number.isFinite(t))throw Error('Tracking cần mốc thời gian hợp lệ.');
   if(this.lastTime!==null && t<this.lastTime-.01)this.reset();
+  if(this.lastTime!==null&&t>this.lastTime)this.step=this.step?this.step*.7+(t-this.lastTime)*.3:t-this.lastTime;
   this.lastTime=t;
+  const ttl=this.currentTtl();
   this.expected=clamp(expected,1,4);
   const detections=[...boxes].sort((a,b)=>b.score-a.score).slice(0,this.maxTracks);
   const pairs=[];
   for(let i=0;i<this.tracks.length;i++){
    const track=this.tracks[i],dt=Math.max(0,t-track.lastT);
-   if(dt>this.ttl)continue;
+   if(dt>ttl)continue;
    const old=center(track.box);
    for(let j=0;j<detections.length;j++){
     const d=detections[j],p=center(d),iou=intersectionOverUnion(track.box,d);
@@ -80,11 +101,15 @@ export class PersonTracks{
    if(pairs.some(other=>other.i===pair.i&&other.j!==pair.j&&Math.abs(other.cost-pair.cost)<.065))ambiguous++;
   }
   for(let j=0;j<detections.length;j++)if(!busyDet.has(j)){
-   const box=detections[j];this.tracks.push({id:this.nextId++,box,score:box.score,hits:1,lastT:t,
+   const box=detections[j];
+   const revived=this._revive(box,t);
+   this.tracks.push(revived||{id:this.nextId++,box,score:box.score,hits:1,lastT:t,
     vx:0,vy:0,motion:0,active:true});
   }
   // Keep recently lost tracks only for matching; do NOT output missing poses as evidence.
-  this.tracks=this.tracks.filter(tr=>t-tr.lastT<=this.ttl).slice(-this.maxTracks);
+  for(const tr of this.tracks)if(t-tr.lastT>ttl&&tr.hits>=2)this.lost.push(tr);
+  this.lost=this.lost.filter(l=>t-l.lastT<=this.reidSec).slice(-this.maxTracks);
+  this.tracks=this.tracks.filter(tr=>t-tr.lastT<=ttl).slice(-this.maxTracks);
   const active=this.tracks.filter(tr=>tr.lastT===t);
   const priority=tr=>{
    const b=tr.box,feet=b.y+b.h;

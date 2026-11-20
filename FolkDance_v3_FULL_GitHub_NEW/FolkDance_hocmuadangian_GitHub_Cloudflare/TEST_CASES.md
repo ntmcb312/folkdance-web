@@ -63,3 +63,5 @@
 [ ] Đo tốc độ trên máy tính và điện thoại thật với 3–4 người (không bị đơ).
 [ ] Bài chỉ có video (không có ảnh minh họa): danh sách tin hiện ảnh nền lấy từ video kèm nút ▶; bài YouTube hiện ảnh thu nhỏ YouTube.
 [ ] Bài cũ chưa có ảnh bìa: giáo viên bấm Sửa → Lưu thì có ảnh bìa.
+[ ] Báo cáo nhóm có dòng "Khung không chấm được" tách theo lý do; tổng khớp với số khung.
+[ ] Video dài > 60 giây: số mã người (T1, T2…) không tăng liên tục khi các bạn đứng yên vị trí.

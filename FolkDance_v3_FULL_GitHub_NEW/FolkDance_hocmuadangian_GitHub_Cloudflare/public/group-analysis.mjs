@@ -112,6 +112,8 @@ export function analyseGroup(frames,referenceFrames,options={}){
     },{bandSec:options.bandSec});
   }
   const strictScores=[],lags=[];let lagStreak=0,lagSign=0;
+  // Lý do khung KHÔNG được chấm (mỗi khung một lý do, theo thứ tự ưu tiên) để giáo viên biết cần sửa gì.
+  const excluded={count:0,uncertain:0,joints:0,reference:0};
   for(const [index,frame] of ordered.entries()){
     const t=frame.t, raw=Array.isArray(frame.poses)?frame.poses:[], poses=raw.slice(0,4);
     const detected=raw.length;
@@ -139,6 +141,10 @@ export function analyseGroup(frames,referenceFrames,options={}){
     if(legsGood)fullLegFrames++;
     else if(poses.length>0)partialLowerFrames++;
     if(frameGood&&!legsGood)partialScoringFrames++;
+    if(!frameGood){
+      if(!referencePoses.length)excluded.reference++;else if(!countOk)excluded.count++;
+      else if(trackingUncertain)excluded.uncertain++;else excluded.joints++;
+    }
     let frameScore=null;
     if(frameGood){
       frameScore=round(usable.reduce((n,r)=>n+r.score,0)/usable.length);
@@ -215,7 +221,7 @@ export function analyseGroup(frames,referenceFrames,options={}){
       coverage,detectionCoverage,...trackingTime,referenceCoverage,lowerBodyCoverage,partialLowerFrames,partialScoringFrames,riskFrames:close,riskPct,countMismatchFrames:missing,unclearFrames:unclear,overLimitFrames:overLimit,
       refMissingFrames:referenceMissed,changedCountFrames:changed,uncertainTrackFrames,reliability,
       score,accuracy:score===null?null:accuracy,stability:score===null?null:stability,synchrony:score===null?null:synchrony,threshold,
-      alignment:aligned?'dtw':'time',timing:score===null?null:timing,meanLagSec,meanAbsLagSec,strictAccuracy:score===null?null:strictAccuracy,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
+      alignment:aligned?'dtw':'time',excluded,timing:score===null?null:timing,meanLagSec,meanAbsLagSec,strictAccuracy:score===null?null:strictAccuracy,samplingHz:sampleStep>0?Number((1/sampleStep).toFixed(2)):null},
     events,timeline:observations.map(o=>({t:o.t,score:o.frameScore,lag:o.lag,refT:o.refT})),notes:[
       'AI so sánh tập hợp tư thế tại mỗi thời điểm; không gán mã hay theo dõi danh tính học sinh.',
       'Khung xương gần nhau hoặc số người phát hiện biến động chỉ là dấu hiệu RỦI RO, không chứng minh đã đổi ID.',
