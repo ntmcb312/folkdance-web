@@ -44,3 +44,137 @@ export function detailedFeedback(report){
  sections.push({title:'Lời khuyên thực hành',text:'Giáo viên nên chọn 1–2 mốc sai lệch cụ thể trong phần phát lại khung xương xanh–đỏ, cho nhóm tập lặp lại từ 3–5 lần cùng góc quay, rồi phân tích lại để so sánh kết quả. Đánh giá về kỹ thuật múa, biểu cảm và giá trị nghệ thuật vẫn cần giáo viên xác nhận.'});
  return {grade,sections};
 }
+
+// ======================= Nhận xét chi tiết theo văn phong "chuyên gia" =======================
+// Hoàn toàn dựa trên số liệu đã đo (không gọi AI bên ngoài). Chỉ nói những gì số liệu cho phép:
+// không kết luận về biểu cảm, cảm xúc hay trang phục mà AI không đo được.
+export const SCALE = Object.freeze([
+ {label:'Xuất sắc',range:'85–100 điểm',icon:'🏆',tone:'excellent',desc:'Thực hiện động tác chuẩn xác, mượt mà và đồng bộ xuất sắc.'},
+ {label:'Tốt',range:'75–84 điểm',icon:'⭐',tone:'good',desc:'Động tác chính xác, có một số điểm cần tinh chỉnh nhỏ.'},
+ {label:'Khá',range:'65–74 điểm',icon:'👍',tone:'fair',desc:'Nắm được cơ bản, cần luyện tập thêm để hoàn thiện.'},
+ {label:'Đang phát triển',range:'50–64 điểm',icon:'📈',tone:'growing',desc:'Đã bắt đầu làm quen, cần tập trung cải thiện kỹ thuật.'},
+ {label:'Cần cải thiện',range:'Dưới 50 điểm',icon:'💪',tone:'weak',desc:'Cần học lại các động tác cơ bản và luyện tập nhiều hơn.'}
+]);
+const HEADLINES = {
+ 'Xuất sắc':'XUẤT SẮC – MÀN TRÌNH DIỄN RẤT ẤN TƯỢNG!',
+ 'Tốt':'TỐT – NỀN TẢNG ĐÃ VỮNG VÀNG!',
+ 'Khá':'KHÁ – BƯỚC ĐẦU RẤT KHÁ!',
+ 'Đang phát triển':'ĐANG PHÁT TRIỂN – ĐÃ CÓ TIẾN BỘ!',
+ 'Cần cải thiện':'CẦN CẢI THIỆN – ĐỪNG NẢN LÒNG!'
+};
+const band = v => v >= 85 ? 4 : v >= 75 ? 3 : v >= 65 ? 2 : v >= 50 ? 1 : 0;
+const lagWords = s => !Number.isFinite(s) || Math.abs(s) < .15 ? 'gần như đúng nhịp' :
+ (s > 0 ? 'chậm khoảng ' : 'nhanh khoảng ') + Math.abs(s).toFixed(1).replace('.', ',') + ' giây';
+const lower = t => String(t || '').charAt(0).toLowerCase() + String(t || '').slice(1);
+
+/** Công thức tính điểm đúng với cách báo cáo đã được chấm. */
+export function scoreFormula(group = {}, individual = false) {
+ if (individual) return ['Điểm = trung bình độ tương đồng tư thế', 'trên các khung đủ dữ liệu'];
+ if (group.alignment === 'dtw' && valid(group.timing)) return ['Chính xác × 35%', 'Khớp nhịp × 15%', 'Ổn định × 25%', 'Đồng đều × 25%'];
+ return ['Chính xác × 40%', 'Ổn định × 30%', 'Đồng đều × 30%'];
+}
+
+const METRIC_TEXT = {
+ accuracy: [
+  'Đây là điểm số còn thấp: nhiều tư thế (độ cao tay, hướng vai, độ gập gối) còn khác video mẫu khá rõ. Hãy quay lại từng động tác cơ bản, tập chậm và đối chiếu từng tư thế với mẫu.',
+  '{You} đã làm quen với các động tác nhưng góc tay, vai và chân ở nhiều thời điểm còn lệch so với mẫu. Nên tách bài thành từng đoạn ngắn để sửa dần từng tư thế.',
+  '{You} đã nắm được phần lớn hình dáng động tác. Một số tư thế vẫn chưa đúng hẳn với mẫu, đặc biệt ở các đoạn chuyển động nhanh.',
+  'Đây là một điểm số khá tốt, cho thấy {you} đã hiểu và thực hiện tốt các động tác cơ bản. Tuy nhiên, vẫn còn một số chi tiết nhỏ cần điều chỉnh để đạt đến sự hoàn hảo.',
+  'Rất ấn tượng! Tư thế tay, vai, hông và chân bám rất sát video mẫu. Hãy giữ vững độ chuẩn xác này ở cả những đoạn khó.'
+ ],
+ timing: [
+  'Thời điểm thực hiện động tác còn lệch nhiều so với nhạc và video mẫu. Hãy đếm nhịp thành tiếng và tập cùng nhạc ở tốc độ chậm trước khi tăng dần.',
+  '{You} thường bắt đầu động tác chưa đúng lúc so với mẫu. Nên nghe kỹ phần nhạc dạo và tập theo từng câu nhạc 8 nhịp.',
+  'Nhịp độ đã tương đối ổn, nhưng một số đoạn còn hơi sớm hoặc hơi muộn so với mẫu. Chú ý thời điểm bắt đầu mỗi động tác.',
+  '{You} theo nhạc khá tốt, chỉ còn lệch nhẹ ở một vài đoạn chuyển tiếp.',
+  'Rất đúng nhịp! Động tác khớp với thời điểm của video mẫu.'
+ ],
+ stability: [
+  'Đây là một điểm số cần cải thiện. Độ ổn định thể hiện sự đều đặn khi thực hiện các động tác: chất lượng động tác {your} còn lúc tốt lúc chưa tốt. Hãy tập chậm, giữ trọng tâm và kết thúc mỗi động tác thật dứt khoát trước khi chuyển sang động tác tiếp theo.',
+  'Động tác {your} chưa thật đều tay: có đoạn rất tốt nhưng có đoạn bị chùng xuống. Nên luyện từng tổ hợp 4–8 nhịp cho đến khi thực hiện đều trước khi ghép cả bài.',
+  '{You} giữ được sự ổn định ở phần lớn bài múa, nhưng vẫn còn vài đoạn chuyển động bị gấp hoặc chưa liền mạch.',
+  'Động tác khá mượt mà và đều đặn, chỉ còn một vài chỗ chuyển tiếp cần nối liền hơn.',
+  'Động tác rất mượt mà và ổn định suốt bài, chất lượng giữ đều từ đầu đến cuối.'
+ ],
+ synchrony: [
+  'Các thành viên trong nhóm còn thực hiện rất khác nhau ở cùng một thời điểm. Nhóm nên tập chậm cùng nhau, cử một bạn đếm nhịp và quan sát nhau khi nâng/hạ tay.',
+  'Mức đồng đều của nhóm chưa cao: có bạn làm đúng, có bạn còn lệch. Nên tập theo cặp để các bạn sửa cho nhau.',
+  'Nhóm đã có sự phối hợp, nhưng một số thời điểm các bạn chưa cùng một tư thế. Chú ý các động tác chuyển hướng và nâng/hạ tay.',
+  'Nhóm phối hợp khá đều, chỉ còn vài khoảnh khắc lệch nhỏ giữa các thành viên.',
+  'Cả nhóm phối hợp rất đồng đều, các thành viên thực hiện gần như giống nhau ở mọi thời điểm.'
+ ]
+};
+
+/**
+ * @param report  báo cáo (group, sampleTitle, kind…)
+ * @param extra   {weakPart, weakPartTip, badTime} lấy từ phân tích bộ phận cơ thể
+ */
+export function richFeedback(report, extra = {}) {
+ const g = report?.group || {}, individual = (g.expectedCount || 1) === 1;
+ const coverage = valid(g.coverage) ? g.coverage : null;
+ const grade = coverage === null || coverage < 60 ? null : gradeFor(g.score);
+ const tier = grade ? SCALE.find(s => s.label === grade.label) : null;
+ const dance = report?.sampleTitle ? `bài múa “${report.sampleTitle}”` : 'bài múa';
+ const you = individual ? 'bạn' : 'nhóm của bạn', You = individual ? 'Bạn' : 'Nhóm của bạn';
+ const formula = scoreFormula(g, individual);
+
+ if (!grade) {
+  const x = g.excluded || {};
+  const reasons = [['AI không thấy đủ số người', x.count], ['AI chưa chắc đang bám đúng người', x.uncertain],
+   ['tay/chân bị che nên thiếu khớp để so', x.joints], ['thiếu khung hình mẫu để đối chiếu', x.reference]].filter(r => r[1] > 0);
+  return {grade: null, tier: null, score: null, formula, scale: SCALE,
+   greeting: `Chào bạn! Tôi đã xem kỹ video ${you} luyện tập ${dance}, nhưng lần này chưa thể chấm điểm một cách công bằng.`,
+   intro: coverage === null ? 'Hệ thống chưa thu được đủ dữ liệu khung xương để đánh giá.' :
+    `AI chỉ đánh giá được ${fmt(coverage)}% số khung hình, trong khi cần ít nhất 60% để kết quả đáng tin cậy. Tôi không muốn đưa ra một con số có thể làm ${you} hiểu sai về bài múa của mình.`,
+   bullets: reasons.map(([label, n]) => ({label: `${n} khung`, text: label + '.'})),
+   closing: 'Đừng lo, đây là vấn đề về cách quay video chứ chưa phải về kỹ năng múa. Hãy quay lại với toàn thân mọi người trong khung hình, đủ ánh sáng, không đứng che nhau, rồi phân tích lại nhé!',
+   improvement: {icon: '🎥', headline: 'CHƯA ĐỦ DỮ LIỆU – HÃY QUAY LẠI VIDEO NHÉ!',
+    lines: ['Đặt máy ngang tầm ngực, cách đủ xa để thấy từ đầu đến chân của tất cả mọi người.', 'Tránh ngược sáng, tránh nền có hình người (tranh, áp phích) phía sau.', 'Chọn đúng số người trong video và số người trong video mẫu trước khi phân tích.'],
+    steps: []}};
+ }
+
+ const metrics = [
+  ['accuracy', 'Độ chính xác', g.accuracy],
+  ...(valid(g.timing) ? [['timing', 'Độ khớp nhịp', g.timing]] : []),
+  ['stability', 'Độ ổn định', g.stability],
+  ...(!individual ? [['synchrony', 'Độ đồng đều', g.synchrony]] : [])
+ ].filter(m => valid(m[2]));
+ const bullets = metrics.map(([key, label, value]) => {
+  let text = METRIC_TEXT[key][band(value)].replaceAll('{you}', you).replaceAll('{You}', You).replaceAll('{your}', individual ? 'của bạn' : 'của cả nhóm');
+  if (key === 'timing' && Number.isFinite(g.meanLagSec)) text += ` Trung bình ${you} ${lagWords(g.meanLagSec)} so với mẫu.`;
+  if (key === 'accuracy' && extra.weakPart && value < 85) text += ` Bộ phận lệch nhiều nhất: ${lower(extra.weakPart)}.`;
+  if (key === 'accuracy' && valid(g.strictAccuracy) && g.accuracy - g.strictAccuracy >= 5)
+   text += ` Nếu không bù độ lệch nhịp, độ chính xác chỉ còn ${fmt(g.strictAccuracy)}/100 — động tác phần lớn đúng nhưng thời điểm thực hiện còn lệch.`;
+  return {key, label, value: fmt(value), text};
+ });
+ const sorted = [...metrics].sort((a, b) => a[2] - b[2]);
+ const weakest = sorted[0], strongest = sorted.at(-1);
+ const praise = grade.label === 'Xuất sắc' ? `${You} đã thể hiện ${dance} rất chuẩn và cuốn hút.` :
+  grade.label === 'Tốt' ? `${You} đã thực hiện ${dance} chắc chắn, các động tác chính đều đúng.` :
+  grade.label === 'Khá' ? `${You} đã hiểu được cấu trúc của ${dance}, các bước cơ bản đã đúng.` :
+  grade.label === 'Đang phát triển' ? `${You} đã làm quen được với ${dance} và thuộc được trình tự động tác.` :
+  `${You} đã dũng cảm bắt đầu với ${dance} — mọi người đều đi lên từ những buổi tập đầu tiên.`;
+ const polish = weakest[2] >= 85 ? 'Hãy duy trì phong độ và trau chuốt thêm từng chi tiết nhỏ' :
+  weakest[2] >= 75 ? `Có thể trau chuốt thêm ${lower(weakest[1])} (${fmt(weakest[2])}/100)` : null;
+ const fix = polish ? polish : weakest[0] === 'timing' ? 'Cần chỉnh lại nhịp: chú ý thời điểm bắt đầu và kết thúc mỗi động tác theo nhạc' :
+  weakest[0] === 'stability' ? 'Cần giữ động tác đều đặn và liền mạch hơn, tránh lúc nhanh lúc chậm' :
+  weakest[0] === 'synchrony' ? 'Cần tập cùng nhau nhiều hơn để cả nhóm cùng một tư thế ở cùng một thời điểm' :
+  'Cần chỉnh lại độ cao tay, góc chân hoặc hướng vai cho đúng mẫu';
+ const steps = [
+  ...(Number.isFinite(extra.badTime) ? [`Xem lại đoạn quanh giây ${fmt(extra.badTime)} trên biểu đồ điểm và đối chiếu với video mẫu.`] : []),
+  ...(extra.weakPartTip ? [extra.weakPartTip] : []),
+  weakest[0] === 'timing' ? 'Tập cùng nhạc ở tốc độ chậm (khoảng 0,75×), đếm nhịp thành tiếng rồi tăng dần tốc độ.' :
+   'Tập chậm từng tổ hợp 4–8 nhịp, giữ tư thế kết thúc 1–2 giây trước khi chuyển động tiếp theo.',
+  'Quay lại cùng góc máy và phân tích lại để so sánh tiến bộ giữa các buổi tập.'
+ ];
+ return {grade, tier, score: fmt(g.score), formula, scale: SCALE,
+  greeting: `Chào bạn, tôi rất vui được đánh giá và hướng dẫn ${you} cải thiện kỹ năng qua ${dance}!`,
+  intro: 'Trước hết, hãy cùng nhìn vào các chỉ số đánh giá:',
+  bullets,
+  closing: `Tổng kết: ${you} đạt ${fmt(g.score)}/100 — mức ${grade.label.toLowerCase()}. ${grade.desc} Điểm mạnh nhất hiện là ${lower(strongest[1])} (${fmt(strongest[2])}/100), còn ${lower(weakest[1])} (${fmt(weakest[2])}/100) là phần nên ưu tiên luyện tập ở buổi sau.` +
+   (coverage < 85 ? ` Lưu ý: AI mới đánh giá được ${fmt(coverage)}% số khung hình, nên hãy xem kết quả như một gợi ý tham khảo.` : ''),
+  improvement: {icon: tier.icon, headline: HEADLINES[grade.label],
+   lines: [praise, fix + (!polish && extra.weakPart && weakest[0] === 'accuracy' ? ` (đặc biệt là ${lower(extra.weakPart)})` : '') + ' để động tác chuẩn và đẹp hơn.',
+    g.score >= 85 ? 'Hãy tiếp tục giữ vững phong độ này nhé!' : 'Hãy xem lại video mẫu và tập chậm từng động tác!'],
+   steps}};
+}

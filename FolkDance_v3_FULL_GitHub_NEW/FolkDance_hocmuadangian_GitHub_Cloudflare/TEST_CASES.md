@@ -65,3 +65,9 @@
 [ ] Bài cũ chưa có ảnh bìa: giáo viên bấm Sửa → Lưu thì có ảnh bìa.
 [ ] Báo cáo nhóm có dòng "Khung không chấm được" tách theo lý do; tổng khớp với số khung.
 [ ] Video dài > 60 giây: số mã người (T1, T2…) không tăng liên tục khi các bạn đứng yên vị trí.
+
+## Nhận xét AI
+
+[ ] Báo cáo có điểm: vòng điểm đúng màu/biểu tượng xếp loại, công thức tính điểm, nhận xét từng chỉ số, hướng dẫn cải thiện và thang điểm (mức hiện tại được tô viền).
+[ ] Báo cáo nhóm dùng "nhóm của bạn / cả nhóm"; báo cáo 1 người dùng "bạn" và không có độ đồng đều.
+[ ] Báo cáo chưa đủ dữ liệu: không xếp loại, nêu số khung theo từng lý do và cách quay lại video.

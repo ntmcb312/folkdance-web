@@ -1,7 +1,7 @@
 import {scorePose,getFrame,summarize} from './scoring.mjs';
 import {analyseGroup,visibilityRatio,matchGroupPoses,poseCenter} from './group-analysis.mjs';
 import {displayPoseForFrame, reliableJoint} from './pose-quality.mjs';
-import {detailedFeedback} from './ai-feedback.mjs';
+import {richFeedback,SCALE} from './ai-feedback.mjs';
 import {BrowserPersonPose} from './browser-person-pose.mjs';
 import {alignVideoMusic,referenceTime,videoTime} from './audio-sync.mjs';
 import {suggestMotionOffset} from './motion-sync.mjs';
@@ -587,6 +587,7 @@ function makeAdvice(report){
    const prior=areas.get(result.part)||{n:0,total:0};prior.n++;prior.total+=100-result.score;areas.set(result.part,prior);
   }
  }
+ report.adviceMeta={weakPart:null,weakPartTip:null,badTime};
  const highest=[...areas.entries()].sort((a,b)=>(b[1].total/Math.max(1,b[1].n))-(a[1].total/Math.max(1,a[1].n)))[0];
  const advice=[];
  if(g.score===null){advice.push({title:'Chưa đủ dữ liệu để kết luận',text:'Hãy quay lại với toàn thân của mọi thành viên trong khung, đủ sáng và hạn chế che khuất. AI không tự chấm điểm 0 cho đoạn mất tracking.'});}
@@ -606,6 +607,7 @@ function makeAdvice(report){
    'Bàn chân trái':'Chú ý vị trí đặt bàn chân trái khi kết thúc nhịp.',
    'Bàn chân phải':'Chú ý vị trí đặt bàn chân phải và điểm chuyển hướng.'
   };
+  report.adviceMeta={weakPart:highest[0],weakPartTip:suggestions[highest[0]]||null,badTime};
   advice.push({title:'Vùng tư thế cần tập thêm: '+highest[0],text:(suggestions[highest[0]]||'Quan sát lại bộ phận này.')+
    (badTime!==null?' Bắt đầu xem lại từ khoảng '+badTime.toFixed(1)+' giây.':'')});
  }
@@ -833,33 +835,49 @@ $('sync-apply').onclick=()=>{
  else toast('Đã áp dụng mốc thời gian và tính lại điểm nhóm.');
 };
 
+// Nhận xét theo văn phong "chuyên gia": kết quả tổng hợp + nhận xét chi tiết + hướng dẫn cải thiện + thang điểm.
+// Văn bản được tạo từ số liệu đo được (không gọi AI bên ngoài); mọi chữ hiển thị bằng textContent.
 function renderAdvice(report){const root=$('advice-items');root.replaceChildren();
- const {grade,sections}=detailedFeedback(report);
+ if(!report.adviceMeta)makeAdvice(report);
+ const fb=richFeedback(report,report.adviceMeta||{});
+ const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
  let summary=$('ai-grade-summary');
- if(!summary){summary=document.createElement('section');summary.id='ai-grade-summary';summary.className='ai-grade-summary';root.before(summary);}
+ if(!summary){summary=make('section','ai-grade-summary');summary.id='ai-grade-summary';root.before(summary);}
  summary.replaceChildren();
- const heading=document.createElement('div');heading.className='ai-grade-heading';
- const disc=document.createElement('div');disc.className='ai-grade-disc';
- const big=document.createElement('strong');big.textContent=grade?Math.round(report.group.score*10)/10:'—';
- const level=document.createElement('span');level.textContent=grade?grade.label:'Không đủ dữ liệu';
- disc.append(big,level);
- const formula=document.createElement('small');formula.className='ai-grade-formula';formula.textContent='Chính xác 40% · Ổn định 30% · Đồng đều 30%';
- const caption=document.createElement('p');caption.textContent=grade?
-  'Xếp loại tham khảo theo thang điểm của Vũ điệu di sản.':
-  'Chưa xếp loại khi AI không có điểm hoặc thiếu dữ liệu cần thiết.';
- const legend=document.createElement('div');legend.className='ai-grade-legend';
- for(const tier of [['Xuất sắc','85–100'],['Tốt','75–84'],['Khá','65–74'],['Đang phát triển','50–64'],['Cần cải thiện','Dưới 50']]){
-  const item=document.createElement('div');item.className='ai-grade-tier';
-  if(grade?.label===tier[0])item.classList.add('active');
-  const name=document.createElement('strong');name.textContent=tier[0];const range=document.createElement('small');range.textContent=tier[1];item.append(name,range);legend.append(item);
- }
- heading.append(disc,caption,formula,legend);summary.append(heading);
+ // 1) Kết quả tổng hợp
+ summary.append(make('h3','ai-section-title','🎯 Kết quả tổng hợp'));
+ const top=make('div','ai-result');
+ const left=make('div','ai-result-left');
+ const disc=make('div','ai-grade-disc tone-'+(fb.tier?.tone||'none'));
+ disc.append(make('span','ai-grade-icon',fb.tier?.icon||'📊'),make('strong','',fb.score??'—'),make('span','ai-grade-label',fb.grade?fb.grade.label:'Chưa đủ dữ liệu'));
+ const formula=make('div','ai-formula');formula.append(make('strong','','Công thức tính điểm'));
+ for(const line of fb.formula)formula.append(make('span','',line));
+ left.append(disc,formula);
+ const expert=make('div','ai-expert');expert.append(make('h4','','Nhận xét từ chuyên gia AI'));
+ const bubble=make('div','ai-expert-text');
+ bubble.append(make('p','',fb.greeting),make('p','',fb.intro));
+ if(fb.bullets.length){const ul=make('ul');for(const b of fb.bullets){const li=make('li');li.append(make('strong','',`${b.label}${b.value?': '+b.value+'/100':''}`),document.createTextNode(' – '+b.text));ul.append(li);}bubble.append(ul);}
+ bubble.append(make('p','',fb.closing));
+ expert.append(bubble);top.append(left,expert);summary.append(top);
+ // 2) Nhận xét & hướng dẫn cải thiện
+ const improve=make('div','ai-improve');improve.append(make('h3','ai-section-title','💡 Nhận xét & hướng dẫn cải thiện'));
+ improve.append(make('p','ai-improve-headline',`${fb.improvement.icon} ${fb.improvement.headline}`));
+ for(const line of fb.improvement.lines)improve.append(make('p','ai-improve-line',line));
+ if(fb.improvement.steps.length){const ol=make('ol','ai-steps');for(const st of fb.improvement.steps)ol.append(make('li','',st));improve.append(make('strong','ai-steps-title','Bài tập gợi ý cho buổi sau:'),ol);}
+ summary.append(improve);
+ // 3) Thang điểm đánh giá
+ const scale=make('div','ai-scale');scale.append(make('h3','ai-section-title','Thang điểm đánh giá'));
+ for(const t of SCALE){const card=make('div','ai-scale-item tone-'+t.tone+(fb.grade?.label===t.label?' active':''));
+  const head=make('div','ai-scale-head');head.append(make('span','ai-scale-icon',t.icon),make('strong','',t.label),make('small','',t.range));
+  card.append(head,make('p','',t.desc));scale.append(card);}
+ summary.append(scale);
+ summary.append(make('p','hint ai-note','Nhận xét được tạo tự động từ số liệu khung xương đo được; đây là gợi ý tham khảo, giáo viên vẫn là người đánh giá cuối cùng về kỹ thuật và biểu cảm.'));
+ // 4) Lưu ý thêm về dữ liệu (giữ các lời khuyên kỹ thuật hiện có)
  const prior=Array.isArray(report.advice)?report.advice:makeAdvice(report);
- const list=[...sections,...prior.filter(x=>x.title!=='Nhận xét tổng quan'&&x.title!=='Chưa đủ dữ liệu để kết luận')];
- for(const item of list){const box=document.createElement('div');box.className='advice-item';
-  const emoji=document.createElement('span');emoji.className='emoji';emoji.textContent='✦';
-  const details=document.createElement('div'),title=document.createElement('strong'),p=document.createElement('p');
-  title.textContent=item.title;p.textContent=item.text;details.append(title,p);box.append(emoji,details);root.append(box);}
+ const notes=prior.filter(x=>!['Nhận xét tổng quan','Chưa đủ dữ liệu để kết luận','Bài tập đề xuất'].includes(x.title)&&!String(x.title).startsWith('Vùng tư thế cần tập thêm'));
+ if(notes.length)root.append(make('h3','ai-section-title ai-notes-title','📝 Lưu ý thêm'));
+ for(const item of notes){const box=make('div','advice-item');
+  const details=make('div');details.append(make('strong','',item.title),make('p','',item.text));box.append(make('span','emoji','✦'),details);root.append(box);}
 }
 function seekReviewTo(t){
  const v=$('review-video');if(!v.src)return toast('Cần tải video buổi tập để tua tới thời điểm này.',true);
