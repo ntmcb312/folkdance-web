@@ -60,3 +60,14 @@ test('Không đủ dữ liệu: không xếp loại, giải thích lý do bằng
   assert.match(fb.intro, /49%/);
   assert.match(fb.improvement.headline, /CHƯA ĐỦ DỮ LIỆU/);
 });
+
+test('nhận xét chuyên gia dài: có tổng quan, gợi ý đánh số và lời chúc', () => {
+  const fb = richFeedback({sampleTitle: 'Múa xòe Thái', group: {coverage: 78, expectedCount: 1, score: 59.9, accuracy: 85.6, stability: 20}});
+  assert.match(fb.greeting, /kỹ năng múa xòe Thái!$/);
+  assert.equal(fb.discLabel, 'Cần luyện tập');
+  assert.match(fb.overview, /59.9\/100/);
+  assert.ok(fb.tips.length >= 2);
+  assert.match(fb.signoff, /Chúc bạn thành công!/);
+  assert.match(fb.coverageNote, /78%/);
+  assert.ok(fb.bullets.every(b => b.text.length > 150), 'mỗi chỉ số được giải thích đầy đủ');
+});

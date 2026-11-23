@@ -1,44 +1,75 @@
-
-/* Nhận xét AI: kết quả tổng hợp, nhận xét chuyên gia, hướng dẫn cải thiện, thang điểm. */
-.ai-grade-summary{margin:0 0 16px;display:grid;gap:18px}
+/* Nhận xét AI: báo cáo hiệu suất, kết quả tổng hợp, nhận xét chuyên gia, hướng dẫn cải thiện, thang điểm. */
+.ai-grade-summary{margin:0 0 16px;display:grid;gap:22px;font-family:'Be Vietnam Pro','Segoe UI',system-ui,sans-serif}
 .ai-section-title{margin:0 0 12px;font-size:19px;color:var(--ink)}
-.ai-result{display:grid;grid-template-columns:240px minmax(0,1fr);gap:22px;align-items:start;padding:20px;border:1px solid #ecd1e0;border-radius:18px;background:linear-gradient(120deg,#fff7fb,#f3f5ff)}
-.ai-result-left{display:grid;gap:16px;justify-items:center}
-.ai-grade-disc{position:relative;border-radius:50%;width:180px;height:180px;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;box-shadow:0 12px 30px rgba(120,60,90,.22);background:linear-gradient(140deg,#a73977,#dc79a6)}
-.ai-grade-disc .ai-grade-icon{font-size:30px;line-height:1;margin-bottom:4px}
-.ai-grade-disc strong{font-size:46px;line-height:1.05;font-weight:850}
-.ai-grade-disc .ai-grade-label{font-size:14px;font-weight:750;margin-top:6px;max-width:150px}
-.ai-grade-disc.tone-excellent{background:linear-gradient(140deg,#14955f,#4cc58b)}
-.ai-grade-disc.tone-good{background:linear-gradient(140deg,#2f6fd0,#69a4ef)}
-.ai-grade-disc.tone-fair{background:linear-gradient(140deg,#e08a12,#f5b950)}
-.ai-grade-disc.tone-growing{background:linear-gradient(140deg,#e2621b,#f39a5d)}
-.ai-grade-disc.tone-weak{background:linear-gradient(140deg,#c8364a,#e9707f)}
-.ai-grade-disc.tone-none{background:linear-gradient(140deg,#8d8597,#b9b2c2)}
-.ai-formula{width:100%;display:grid;gap:4px;text-align:center;padding:14px;background:#fff;border:1px solid #eadde6;border-radius:14px;color:#8a7d88;font-size:13px}
-.ai-formula strong{color:#5d4a58;font-size:14px;margin-bottom:4px}
-.ai-expert h4{margin:0 0 10px;font-size:21px;color:var(--ink)}
-.ai-expert-text{padding:18px 20px;border-radius:16px;background:#eaf1ff;color:#24467d;font-size:14.5px;line-height:1.75}
-.ai-expert-text p{margin:0 0 10px}.ai-expert-text p:last-child{margin-bottom:0}
-.ai-expert-text ul{margin:0 0 12px;padding-left:20px;display:grid;gap:8px}
-.ai-expert-text li strong{color:#173a72}
-.ai-improve{padding:18px 20px;border:1px solid #ecd1e0;border-radius:18px;background:#fff}
-.ai-improve-headline{margin:0 0 8px;font-weight:850;color:#8e2f65;letter-spacing:.01em}
-.ai-improve-line{margin:0 0 6px;font-size:14.5px;line-height:1.7;color:var(--ink)}
-.ai-improve-line:last-of-type{font-weight:750}
-.ai-steps-title{display:block;margin:12px 0 6px;font-size:13px;color:#7c5670}
-.ai-steps{margin:0;padding-left:22px;display:grid;gap:5px;font-size:13.5px;line-height:1.6;color:#5d4a58}
-.ai-scale{display:grid;gap:10px}
-.ai-scale-item{padding:14px 18px;border:1px solid #ece2ea;border-radius:14px;background:#fff}
-.ai-scale-item p{margin:6px 0 0 36px;font-size:13.5px;color:#6f6170}
-.ai-scale-head{display:flex;align-items:baseline;gap:10px}
-.ai-scale-icon{font-size:22px;width:26px;text-align:center}
-.ai-scale-head strong{font-size:17px}.ai-scale-head small{font-size:14px;color:#7d6f7b;font-weight:700}
-.ai-scale-item.tone-excellent strong{color:#14955f}.ai-scale-item.tone-good strong{color:#2f6fd0}.ai-scale-item.tone-fair strong{color:#d9820e}
-.ai-scale-item.tone-growing strong{color:#e2621b}.ai-scale-item.tone-weak strong{color:#c8364a}
-.ai-scale-item.active{border:2px solid currentColor;box-shadow:0 6px 18px rgba(120,60,90,.12)}
-.ai-scale-item.active.tone-excellent{color:#14955f}.ai-scale-item.active.tone-good{color:#2f6fd0}.ai-scale-item.active.tone-fair{color:#d9820e}
-.ai-scale-item.active.tone-growing{color:#e2621b}.ai-scale-item.active.tone-weak{color:#c8364a}
+
+/* 0) Báo cáo phân tích hiệu suất */
+.ai-perf{padding:22px 20px 24px;border-radius:20px;background:linear-gradient(180deg,#f4f7fd,#eef2fa)}
+.ai-perf-title{margin:0 0 18px;text-align:center;font-size:24px;font-weight:800;color:#1f2a44}
+.ai-perf-hero{display:flex;justify-content:center;align-items:center;gap:14px;margin-bottom:22px}
+.ai-perf-ring{width:170px;height:170px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;
+ background:linear-gradient(150deg,#2f6fe4,#1d4fc4);box-shadow:0 0 0 10px rgba(47,111,228,.12),0 14px 32px rgba(29,79,196,.35)}
+.ai-perf-ring strong{font-size:50px;font-weight:850;line-height:1}
+.ai-perf-ring span{margin-top:6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;opacity:.92}
+.ai-perf-pill{padding:7px 16px;border-radius:999px;color:#fff;font-weight:800;font-size:14px;background:#2f6fd0;box-shadow:0 6px 14px rgba(47,111,208,.3)}
+.ai-perf-pill.tone-excellent{background:#14955f}.ai-perf-pill.tone-good{background:#2f6fd0}.ai-perf-pill.tone-fair{background:#e08a12}
+.ai-perf-pill.tone-growing{background:#e2621b}.ai-perf-pill.tone-weak{background:#c8364a}.ai-perf-pill.tone-none{background:#8d8597}
+.ai-perf-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.ai-perf-card{display:grid;justify-items:center;text-align:center;gap:2px;padding:16px 14px 18px;background:#fff;border-radius:16px;box-shadow:0 6px 18px rgba(30,50,90,.08)}
+.ai-perf-card small{font-size:12px;font-weight:750;letter-spacing:.04em;color:#4a5572}
+.ai-perf-card .ai-perf-en{font-weight:600;color:#7b86a3}
+.ai-perf-card strong{margin:8px 0 10px;font-size:32px;font-weight:850;color:#1f2a44}
+.ai-perf-bar{width:100%;height:8px;border-radius:99px;background:#e6ebf5;overflow:hidden}
+.ai-perf-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#2f6fe4,#5b9bff)}
+
+/* 1) Kết quả tổng hợp */
+.ai-result-box{padding:24px 26px;border-radius:20px;background:linear-gradient(120deg,#f7f8fe,#eef1fb)}
+.ai-result-title{margin:0 0 18px;font-size:27px;font-weight:800;color:#2a2f3d}
+.ai-result{display:grid;grid-template-columns:250px minmax(0,1fr);gap:30px;align-items:start}
+.ai-result-left{display:grid;gap:18px;justify-items:center}
+.ai-disc-wrap{position:relative;display:grid;justify-items:center}
+.ai-grade-disc{border-radius:50%;width:190px;height:190px;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ box-shadow:0 14px 34px rgba(230,140,40,.35);background:linear-gradient(150deg,#f5a623,#f7c36a)}
+.ai-grade-disc .ai-grade-icon{font-size:32px;line-height:1;margin:-8px 0 8px}
+.ai-grade-disc strong{font-size:56px;line-height:1;font-weight:850}
+.ai-grade-label{margin-top:-30px;color:#fff;font-weight:750;font-size:15px;text-shadow:0 1px 3px rgba(0,0,0,.25)}
+.ai-grade-disc.tone-excellent{background:linear-gradient(150deg,#14955f,#4cc58b);box-shadow:0 14px 34px rgba(20,149,95,.32)}
+.ai-grade-disc.tone-good{background:linear-gradient(150deg,#2f6fd0,#69a4ef);box-shadow:0 14px 34px rgba(47,111,208,.32)}
+.ai-grade-disc.tone-fair{background:linear-gradient(150deg,#f5a623,#f7c36a)}
+.ai-grade-disc.tone-growing{background:linear-gradient(150deg,#f39a2b,#f6bd6a)}
+.ai-grade-disc.tone-weak{background:linear-gradient(150deg,#e0564a,#f08a7c);box-shadow:0 14px 34px rgba(200,54,74,.3)}
+.ai-grade-disc.tone-none{background:linear-gradient(150deg,#8d8597,#b9b2c2);box-shadow:0 14px 34px rgba(90,80,100,.25)}
+.ai-formula{width:100%;display:grid;gap:6px;text-align:center;padding:18px 14px;background:#fff;border-radius:16px;color:#9a9fae;font-size:15px;box-shadow:0 4px 14px rgba(30,50,90,.06)}
+.ai-formula strong{color:#5b6070;font-size:16px;margin-bottom:6px}
+.ai-expert h4{margin:0 0 14px;font-size:26px;font-weight:800;color:#2a2f3d}
+.ai-expert-text{padding:22px 26px;border-radius:16px;background:#dfe9fb;color:#1f4f99;font-size:16px;line-height:1.8}
+.ai-expert-text p{margin:0 0 14px}.ai-expert-text p:last-child{margin-bottom:0}
+.ai-expert-text ul,.ai-expert-text ol{margin:0 0 14px;padding-left:22px;display:grid;gap:8px}
+.ai-expert-note{font-style:italic;opacity:.85}
+
+/* 2) Nhận xét & hướng dẫn cải thiện */
+.ai-improve{padding:6px 4px}
+.ai-improve-title{margin:0 0 14px;font-size:26px;font-weight:800;color:#1f2a44}
+.ai-improve-headline{margin:0 0 6px;font-weight:850;color:#1f2a44;font-size:16px}
+.ai-improve-line{margin:0 0 4px;font-size:16px;line-height:1.7;color:#1f2a44}
+.ai-improve-line:last-of-type{font-weight:800}
+.ai-steps-title{display:block;margin:14px 0 6px;font-size:14px;color:#4a5572}
+.ai-steps{margin:0;padding-left:22px;display:grid;gap:5px;font-size:14.5px;line-height:1.6;color:#4a5572}
+
+/* 3) Thang điểm đánh giá */
+.ai-scale{display:grid;gap:14px;padding:22px 26px;border-radius:20px;background:linear-gradient(180deg,#f7f8fc,#eef1f8)}
+.ai-scale-title{margin:0 0 10px;text-align:center;font-size:24px;font-weight:800;color:#1f2a44}
+.ai-scale-item{padding:18px 22px;border:2px solid transparent;border-radius:14px;background:#fff;box-shadow:0 4px 16px rgba(30,50,90,.07)}
+.ai-scale-item p{margin:8px 0 0 44px;font-size:15px;color:#5b6070}
+.ai-scale-head{display:flex;align-items:baseline;gap:12px}
+.ai-scale-icon{font-size:26px;width:32px;text-align:center}
+.ai-scale-head strong{font-size:20px;font-weight:800}.ai-scale-head small{font-size:17px;color:#5b6070;font-weight:500}
+.ai-scale-item.tone-excellent strong{color:#14955f}.ai-scale-item.tone-good strong{color:#2f6fd0}.ai-scale-item.tone-fair strong{color:#e0960e}
+.ai-scale-item.tone-growing strong{color:#e2621b}.ai-scale-item.tone-weak strong{color:#d8394d}
+.ai-scale-item.active{box-shadow:0 10px 24px rgba(30,50,90,.16)}
+.ai-scale-item.active.tone-excellent{border-color:#14955f}.ai-scale-item.active.tone-good{border-color:#2f6fd0}.ai-scale-item.active.tone-fair{border-color:#e0960e}
+.ai-scale-item.active.tone-growing{border-color:#e2621b}.ai-scale-item.active.tone-weak{border-color:#d8394d}
 .ai-note{margin:0}
 .ai-notes-title{margin-top:4px}
-@media(max-width:820px){.ai-result{grid-template-columns:1fr}.ai-grade-disc{width:160px;height:160px}.ai-grade-disc strong{font-size:40px}}
+@media(max-width:820px){.ai-result{grid-template-columns:1fr}.ai-grade-disc{width:170px;height:170px}.ai-grade-disc strong{font-size:46px}
+ .ai-result-title,.ai-expert h4,.ai-improve-title{font-size:22px}.ai-perf-ring{width:150px;height:150px}.ai-perf-ring strong{font-size:42px}}
 @media print{.ai-expert-text{background:#fff;border:1px solid #ccd}}

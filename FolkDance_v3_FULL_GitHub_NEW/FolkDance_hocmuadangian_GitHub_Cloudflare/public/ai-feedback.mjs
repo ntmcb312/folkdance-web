@@ -62,6 +62,7 @@ const HEADLINES = {
  'Đang phát triển':'ĐANG PHÁT TRIỂN – ĐÃ CÓ TIẾN BỘ!',
  'Cần cải thiện':'CẦN CẢI THIỆN – ĐỪNG NẢN LÒNG!'
 };
+const DISC_LABEL = {'Xuất sắc':'Xuất sắc','Tốt':'Tốt','Khá':'Khá','Đang phát triển':'Cần luyện tập','Cần cải thiện':'Cần cố gắng'};
 const band = v => v >= 85 ? 4 : v >= 75 ? 3 : v >= 65 ? 2 : v >= 50 ? 1 : 0;
 const lagWords = s => !Number.isFinite(s) || Math.abs(s) < .15 ? 'gần như đúng nhịp' :
  (s > 0 ? 'chậm khoảng ' : 'nhanh khoảng ') + Math.abs(s).toFixed(1).replace('.', ',') + ' giây';
@@ -105,6 +106,24 @@ const METRIC_TEXT = {
  ]
 };
 
+// Giải thích ý nghĩa chỉ số + gợi ý cụ thể, nối sau nhận xét để lời đánh giá đầy đủ như chuyên gia.
+const METRIC_MEANING = {
+ accuracy: 'Chỉ số này cho biết tư thế tay, vai, hông và chân {your} giống video mẫu đến mức nào ở cùng một thời điểm.',
+ timing: 'Chỉ số này đo việc {you} bắt đầu và kết thúc mỗi động tác có đúng lúc so với nhạc và video mẫu hay không.',
+ stability: 'Độ ổn định phản ánh chất lượng động tác có được giữ đều từ đầu đến cuối bài hay lúc tốt lúc chưa tốt.',
+ synchrony: 'Độ đồng đều cho biết các thành viên có cùng một tư thế ở cùng một thời điểm hay không — yếu tố tạo nên vẻ đẹp của múa tập thể.'
+};
+const METRIC_TIP = {
+ accuracy: ['Gợi ý: hãy đứng trước gương, tập từng động tác thật chậm và so sánh với hình ảnh dừng của video mẫu.',
+  'Gợi ý: chú ý độ cao của tay so với vai, hướng của bàn tay và độ khuỵu gối — đây là những chi tiết tạo nên nét riêng của điệu múa.'],
+ timing: ['Gợi ý: hãy nghe nhạc nhiều lần, vỗ tay theo nhịp trước khi múa, rồi tập cùng nhạc ở tốc độ chậm.',
+  'Gợi ý: đánh dấu những câu nhạc chuyển động tác và tập riêng các điểm chuyển này cho thật nhuần nhuyễn.'],
+ stability: ['Gợi ý: luyện từng tổ hợp ngắn 4–8 nhịp, giữ tư thế kết thúc 1–2 giây rồi mới chuyển động tác tiếp theo.',
+  'Gợi ý: giữ hơi thở đều và trọng tâm vững để các động tác nối với nhau thật liền mạch.'],
+ synchrony: ['Gợi ý: cả nhóm nên đếm nhịp to cùng nhau, tập chậm và nhìn nhau khi nâng/hạ tay, xoay người.',
+  'Gợi ý: cử một bạn làm "trưởng nhóm" để các thành viên còn lại bám theo ở những đoạn khó.']
+};
+
 /**
  * @param report  báo cáo (group, sampleTitle, kind…)
  * @param extra   {weakPart, weakPartTip, badTime} lấy từ phân tích bộ phận cơ thể
@@ -114,7 +133,8 @@ export function richFeedback(report, extra = {}) {
  const coverage = valid(g.coverage) ? g.coverage : null;
  const grade = coverage === null || coverage < 60 ? null : gradeFor(g.score);
  const tier = grade ? SCALE.find(s => s.label === grade.label) : null;
- const dance = report?.sampleTitle ? `bài múa “${report.sampleTitle}”` : 'bài múa';
+ const title = String(report?.sampleTitle || '').trim();
+ const dance = title ? (/^(múa|điệu)/i.test(title) ? lower(title) : `bài múa ${title}`) : 'bài múa';
  const you = individual ? 'bạn' : 'nhóm của bạn', You = individual ? 'Bạn' : 'Nhóm của bạn';
  const formula = scoreFormula(g, individual);
 
@@ -140,11 +160,14 @@ export function richFeedback(report, extra = {}) {
   ...(!individual ? [['synchrony', 'Độ đồng đều', g.synchrony]] : [])
  ].filter(m => valid(m[2]));
  const bullets = metrics.map(([key, label, value]) => {
-  let text = METRIC_TEXT[key][band(value)].replaceAll('{you}', you).replaceAll('{You}', You).replaceAll('{your}', individual ? 'của bạn' : 'của cả nhóm');
+  const fill = t => t.replaceAll('{you}', you).replaceAll('{You}', You).replaceAll('{your}', individual ? 'của bạn' : 'của cả nhóm');
+  let text = fill(METRIC_TEXT[key][band(value)]);
+  if (!(key === 'stability' && band(value) === 0)) text += ' ' + fill(METRIC_MEANING[key]);
   if (key === 'timing' && Number.isFinite(g.meanLagSec)) text += ` Trung bình ${you} ${lagWords(g.meanLagSec)} so với mẫu.`;
   if (key === 'accuracy' && extra.weakPart && value < 85) text += ` Bộ phận lệch nhiều nhất: ${lower(extra.weakPart)}.`;
   if (key === 'accuracy' && valid(g.strictAccuracy) && g.accuracy - g.strictAccuracy >= 5)
    text += ` Nếu không bù độ lệch nhịp, độ chính xác chỉ còn ${fmt(g.strictAccuracy)}/100 — động tác phần lớn đúng nhưng thời điểm thực hiện còn lệch.`;
+  if (value < 85) text += ' ' + METRIC_TIP[key][value < 65 ? 0 : 1];
   return {key, label, value: fmt(value), text};
  });
  const sorted = [...metrics].sort((a, b) => a[2] - b[2]);
@@ -167,9 +190,26 @@ export function richFeedback(report, extra = {}) {
    'Tập chậm từng tổ hợp 4–8 nhịp, giữ tư thế kết thúc 1–2 giây trước khi chuyển động tiếp theo.',
   'Quay lại cùng góc máy và phân tích lại để so sánh tiến bộ giữa các buổi tập.'
  ];
- return {grade, tier, score: fmt(g.score), formula, scale: SCALE,
-  greeting: `Chào bạn, tôi rất vui được đánh giá và hướng dẫn ${you} cải thiện kỹ năng qua ${dance}!`,
+ const tips = [
+  weakest[0] === 'timing' ? `Luyện nhịp: nghe nhạc ${dance} nhiều lần, đếm nhịp thành tiếng, tập ở tốc độ chậm (khoảng 0,75×) rồi tăng dần.` :
+  weakest[0] === 'stability' ? 'Luyện độ ổn định: chia bài thành các đoạn 4–8 nhịp, tập mỗi đoạn 3–5 lần cho đến khi thực hiện đều rồi mới ghép.' :
+  weakest[0] === 'synchrony' ? 'Luyện đồng đều: cả nhóm tập chậm cùng nhau, đếm nhịp to và sửa cho nhau theo từng cặp.' :
+  'Luyện tư thế: tập trước gương, dừng video mẫu ở từng tư thế quan trọng để so sánh độ cao tay, hướng vai và độ khuỵu gối.',
+  ...(extra.weakPart ? [`Chú ý đặc biệt tới ${lower(extra.weakPart)} — đây là bộ phận lệch so với mẫu nhiều nhất.`] : []),
+  ...(Number.isFinite(extra.badTime) ? [`Xem lại đoạn quanh giây ${fmt(extra.badTime)} trên biểu đồ điểm — đây là đoạn điểm thấp nhất.`] : []),
+  'Quay lại video với cùng góc máy sau mỗi buổi tập và phân tích lại để theo dõi sự tiến bộ của mình.'
+ ];
+ const overview = `Điểm tổng thể của ${you} là ${fmt(g.score)}/100, xếp loại “${grade.label}”. ${tier.desc} ` +
+  `Điểm mạnh nhất hiện là ${lower(strongest[1])} (${fmt(strongest[2])}/100)` +
+  (strongest !== weakest ? `, còn ${lower(weakest[1])} (${fmt(weakest[2])}/100) là phần cần ưu tiên cải thiện.` : '.');
+ const signoff = g.score >= 85 ? `Thật tuyệt vời! Hãy tiếp tục giữ vững phong độ và lan tỏa vẻ đẹp của ${dance} nhé. Chúc ${you} luôn thành công!` :
+  g.score >= 65 ? `${You} đang đi đúng hướng. Chỉ cần kiên trì luyện tập thêm, tôi tin rằng ${you} sẽ sớm đạt kết quả cao hơn. Chúc ${you} thành công!` :
+  `Đừng nản lòng nhé! Mỗi buổi tập đều giúp ${you} tiến bộ hơn. Hãy kiên trì luyện tập từng động tác, tôi tin ${you} sẽ làm được. Chúc ${you} thành công!`;
+ return {grade, tier, score: fmt(g.score), formula, scale: SCALE, discLabel: DISC_LABEL[grade.label],
+  greeting: `Chào bạn, tôi rất vui được đánh giá và hướng dẫn ${you} cải thiện kỹ năng ${dance}!`,
   intro: 'Trước hết, hãy cùng nhìn vào các chỉ số đánh giá:',
+  overview, tipsIntro: 'Để cải thiện, tôi có một số gợi ý sau:', tips, signoff,
+  coverageNote: coverage < 85 ? `Lưu ý: AI mới đánh giá được ${fmt(coverage)}% số khung hình (những đoạn bị che hoặc thiếu người không được chấm), nên hãy xem kết quả như một gợi ý tham khảo.` : '',
   bullets,
   closing: `Tổng kết: ${you} đạt ${fmt(g.score)}/100 — mức ${grade.label.toLowerCase()}. ${grade.desc} Điểm mạnh nhất hiện là ${lower(strongest[1])} (${fmt(strongest[2])}/100), còn ${lower(weakest[1])} (${fmt(weakest[2])}/100) là phần nên ưu tiên luyện tập ở buổi sau.` +
    (coverage < 85 ? ` Lưu ý: AI mới đánh giá được ${fmt(coverage)}% số khung hình, nên hãy xem kết quả như một gợi ý tham khảo.` : ''),

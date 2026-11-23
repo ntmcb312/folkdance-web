@@ -844,29 +844,51 @@ function renderAdvice(report){const root=$('advice-items');root.replaceChildren(
  let summary=$('ai-grade-summary');
  if(!summary){summary=make('section','ai-grade-summary');summary.id='ai-grade-summary';root.before(summary);}
  summary.replaceChildren();
+ const g=report.group||{};
+ // 0) Báo cáo phân tích hiệu suất: điểm tổng thể + thẻ chỉ số
+ const perf=make('div','ai-perf');
+ perf.append(make('h3','ai-perf-title','🎯 Báo Cáo Phân Tích Hiệu Suất'));
+ const hero=make('div','ai-perf-hero');
+ const ring=make('div','ai-perf-ring');ring.append(make('strong','',fb.score??'—'),make('span','','ĐIỂM TỔNG THỂ'));
+ hero.append(ring,make('span','ai-perf-pill tone-'+(fb.tier?.tone||'none'),fb.grade?fb.grade.label:'Chưa đủ dữ liệu'));
+ perf.append(hero);
+ const cards=make('div','ai-perf-cards');
+ const num=v=>typeof v==='number'&&Number.isFinite(v);
+ const metricCards=[['⏱️','ĐỘ KHỚP NHỊP','(TIMING)',g.timing],['🎯','ĐỘ CHÍNH XÁC','(ACCURACY)',g.accuracy],
+  ['📊','ĐỘ ỔN ĐỊNH','(CONSISTENCY)',g.stability],...((g.expectedCount||1)>1?[['👥','ĐỘ ĐỒNG ĐỀU','(SYNCHRONY)',g.synchrony]]:[])].filter(m=>num(m[3]));
+ for(const [icon,name,en,v] of metricCards){const c=make('div','ai-perf-card');
+  c.append(make('small','',`${icon} ${name}`),make('small','ai-perf-en',en),make('strong','',Number(v).toFixed(1).replace(/\.0$/,'')));
+  const bar=make('div','ai-perf-bar');const fill=make('i');fill.style.width=Math.max(0,Math.min(100,v))+'%';bar.append(fill);c.append(bar);cards.append(c);}
+ if(metricCards.length)perf.append(cards);
+ summary.append(perf);
  // 1) Kết quả tổng hợp
- summary.append(make('h3','ai-section-title','🎯 Kết quả tổng hợp'));
+ const resultBox=make('div','ai-result-box');
+ resultBox.append(make('h3','ai-result-title','🎯 Kết quả tổng hợp'));
  const top=make('div','ai-result');
  const left=make('div','ai-result-left');
  const disc=make('div','ai-grade-disc tone-'+(fb.tier?.tone||'none'));
- disc.append(make('span','ai-grade-icon',fb.tier?.icon||'📊'),make('strong','',fb.score??'—'),make('span','ai-grade-label',fb.grade?fb.grade.label:'Chưa đủ dữ liệu'));
+ disc.append(make('span','ai-grade-icon',fb.tier?.icon||'📊'),make('strong','',fb.score??'—'));
+ const discWrap=make('div','ai-disc-wrap');discWrap.append(disc,make('span','ai-grade-label',fb.discLabel||(fb.grade?fb.grade.label:'Chưa đủ dữ liệu')));
  const formula=make('div','ai-formula');formula.append(make('strong','','Công thức tính điểm'));
  for(const line of fb.formula)formula.append(make('span','',line));
- left.append(disc,formula);
+ left.append(discWrap,formula);
  const expert=make('div','ai-expert');expert.append(make('h4','','Nhận xét từ chuyên gia AI'));
  const bubble=make('div','ai-expert-text');
  bubble.append(make('p','',fb.greeting),make('p','',fb.intro));
- if(fb.bullets.length){const ul=make('ul');for(const b of fb.bullets){const li=make('li');li.append(make('strong','',`${b.label}${b.value?': '+b.value+'/100':''}`),document.createTextNode(' – '+b.text));ul.append(li);}bubble.append(ul);}
- bubble.append(make('p','',fb.closing));
- expert.append(bubble);top.append(left,expert);summary.append(top);
+ if(fb.bullets.length){const ul=make('ul');for(const b of fb.bullets){const li=make('li');li.append(document.createTextNode(`${b.label}${b.value?': '+b.value+'/100':''} - ${b.text}`));ul.append(li);}bubble.append(ul);}
+ if(fb.overview)bubble.append(make('p','',fb.overview));else bubble.append(make('p','',fb.closing));
+ if(fb.tips?.length){bubble.append(make('p','',fb.tipsIntro));const ol=make('ol');for(const t of fb.tips)ol.append(make('li','',t));bubble.append(ol);}
+ if(fb.coverageNote)bubble.append(make('p','ai-expert-note',fb.coverageNote));
+ if(fb.signoff)bubble.append(make('p','',fb.signoff));
+ expert.append(bubble);top.append(left,expert);resultBox.append(top);summary.append(resultBox);
  // 2) Nhận xét & hướng dẫn cải thiện
- const improve=make('div','ai-improve');improve.append(make('h3','ai-section-title','💡 Nhận xét & hướng dẫn cải thiện'));
+ const improve=make('div','ai-improve');improve.append(make('h3','ai-improve-title','💡 Nhận xét & hướng dẫn cải thiện'));
  improve.append(make('p','ai-improve-headline',`${fb.improvement.icon} ${fb.improvement.headline}`));
  for(const line of fb.improvement.lines)improve.append(make('p','ai-improve-line',line));
- if(fb.improvement.steps.length){const ol=make('ol','ai-steps');for(const st of fb.improvement.steps)ol.append(make('li','',st));improve.append(make('strong','ai-steps-title','Bài tập gợi ý cho buổi sau:'),ol);}
+ if(!fb.tips?.length&&fb.improvement.steps.length){const ol=make('ol','ai-steps');for(const st of fb.improvement.steps)ol.append(make('li','',st));improve.append(make('strong','ai-steps-title','Bài tập gợi ý cho buổi sau:'),ol);}
  summary.append(improve);
  // 3) Thang điểm đánh giá
- const scale=make('div','ai-scale');scale.append(make('h3','ai-section-title','Thang điểm đánh giá'));
+ const scale=make('div','ai-scale');scale.append(make('h3','ai-scale-title','Thang điểm đánh giá'));
  for(const t of SCALE){const card=make('div','ai-scale-item tone-'+t.tone+(fb.grade?.label===t.label?' active':''));
   const head=make('div','ai-scale-head');head.append(make('span','ai-scale-icon',t.icon),make('strong','',t.label),make('small','',t.range));
   card.append(head,make('p','',t.desc));scale.append(card);}
